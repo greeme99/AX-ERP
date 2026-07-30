@@ -1,4 +1,4 @@
-import type { AuthTokens } from './types'
+import type { AuthTokens, LoginResponse } from './types'
 
 /* API 클라이언트 — 백엔드의 access+refresh 회전 계약(app/auth.py, v6)을 그대로 재현한다.
    401 수신 시 자동으로 /api/auth/refresh를 시도해 회전된 새 토큰으로 원요청을 1회 재시도하고,
@@ -96,4 +96,14 @@ export function apiPost<T>(path: string, body?: unknown) {
     headers: { 'Content-Type': 'application/json' },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
+}
+
+export async function exchangeSsoToken(oidcAccessToken: string) {
+  const res = await fetch('/api/auth/sso', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${oidcAccessToken}` },
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(res.status, data.detail || 'SSO 로그인에 실패했습니다')
+  return data as LoginResponse
 }

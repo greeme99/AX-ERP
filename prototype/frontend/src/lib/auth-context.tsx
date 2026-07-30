@@ -1,19 +1,21 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   apiGet,
   apiPost,
   clearTokens,
+  exchangeSsoToken,
   getAccessToken,
   getRefreshToken,
   registerForceLogout,
   setTokens,
 } from './api'
-import type { LoginResponse, User } from './types'
+import type { User } from './types'
+import { consumeSsoCallback, hasSsoError, startSilentSsoLogin } from './oidc'
 
 interface AuthContextValue {
   user: User | null
   loading: boolean
-  login: (email: string, password: string) => Promise<void>
+  ssoError: string | null
   logout: () => Promise<void>
   hasRole: (...roles: string[]) => boolean
 }
@@ -23,32 +25,42 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const [ssoError, setSsoError] = useState<string | null>(null)
+  const started = useRef(false)
 
   useEffect(() => {
+    if (started.current) return
+    started.current = true
     registerForceLogout(() => setUser(null))
 
     async function restoreSession() {
-      if (!getAccessToken()) {
-        setLoading(false)
-        return
-      }
       try {
-        const me = await apiGet<User>('/api/auth/me')
-        setUser(me)
-      } catch {
+        if (getAccessToken()) {
+          const me = await apiGet<User>('/api/auth/me')
+          setUser(me)
+          return
+        }
+        const oidcAccessToken = await consumeSsoCallback()
+        if (oidcAccessToken) {
+          const session = await exchangeSsoToken(oidcAccessToken)
+          setTokens(session)
+          setUser(session.user)
+          return
+        }
+        if (hasSsoError()) {
+          setSsoError('All-in-One에서 먼저 로그인한 뒤 다시 접속하세요')
+          return
+        }
+        await startSilentSsoLogin()
+      } catch (error) {
         setUser(null)
+        setSsoError(error instanceof Error ? error.message : 'SSO 로그인에 실패했습니다')
       } finally {
         setLoading(false)
       }
     }
     restoreSession()
   }, [])
-
-  async function login(email: string, password: string) {
-    const res = await apiPost<LoginResponse>('/api/auth/login', { email, password })
-    setTokens(res)
-    setUser(res.user)
-  }
 
   async function logout() {
     const refreshToken = getRefreshToken()
@@ -68,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, hasRole }}>
+    <AuthContext.Provider value={{ user, loading, ssoError, logout, hasRole }}>
       {children}
     </AuthContext.Provider>
   )

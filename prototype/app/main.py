@@ -4,8 +4,10 @@ v2 확장: PostgreSQL 지원, MES/WMS mock 연계(integrations.py), AI Agent 추
 v4 확장: Alembic 마이그레이션(app/database.py), 헬스체크(/health), 구조화 로깅 — task-plan-mvp-infra.md 참고
 """
 import logging
+import os
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, HTTPException, Body, Depends, Header
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -602,6 +604,40 @@ def login(body: dict = Body(...), user_agent: str = Header(None)):
     if user is None or not verify_password(body["password"], user["password_hash"]):
         conn.close()
         raise HTTPException(401, "이메일 또는 비밀번호가 올바르지 않습니다")
+    tokens = issue_tokens(conn, user["user_id"], user["name"], user["email"], user_agent=user_agent)
+    conn.commit()
+    conn.close()
+    return {
+        "access_token": tokens["access_token"],
+        "refresh_token": tokens["refresh_token"],
+        "user": {"user_id": user["user_id"], "name": user["name"], "email": user["email"], "roles": tokens["roles"]},
+    }
+
+
+@app.post("/api/auth/sso")
+def login_with_sso(authorization: str = Header(None), user_agent: str = Header(None)):
+    """Keycloak userinfo 검증 뒤 기존 ERP 사용자에게만 도메인 세션을 발급한다."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "SSO 토큰이 필요합니다")
+    issuer = os.environ.get("OIDC_ISSUER", "http://localhost:8081/realms/ax-enterprise").rstrip("/")
+    try:
+        response = httpx.get(
+            f"{issuer}/protocol/openid-connect/userinfo",
+            headers={"Authorization": authorization},
+            timeout=5.0,
+        )
+    except httpx.HTTPError:
+        raise HTTPException(503, "SSO 사용자 정보를 확인할 수 없습니다")
+    if response.status_code != 200:
+        raise HTTPException(401, "유효하지 않은 SSO 토큰입니다")
+    email = response.json().get("email")
+    if not email:
+        raise HTTPException(401, "SSO 계정 이메일이 없습니다")
+    conn = get_conn()
+    user = one(run(conn, "SELECT * FROM app_user WHERE email=?", (email,)))
+    if user is None:
+        conn.close()
+        raise HTTPException(403, "ERP 접근 권한이 없습니다")
     tokens = issue_tokens(conn, user["user_id"], user["name"], user["email"], user_agent=user_agent)
     conn.commit()
     conn.close()
