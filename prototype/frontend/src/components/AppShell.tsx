@@ -51,6 +51,8 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/reference', label: '참고 데이터', icon: <FileText size={16} /> },
 ]
 
+const HEADER_NAV_ITEMS = NAV_ITEMS.slice(0, 10)
+
 const ROLE_COLOR: Record<string, string> = {
   관리자: 'bg-role-admin/10 text-role-admin',
   영업담당: 'bg-role-sales/10 text-role-sales',
@@ -82,7 +84,29 @@ export default function AppShell() {
   const visibleItems = NAV_ITEMS.filter((item) => !item.roles || hasRole(...item.roles, '관리자'))
 
   return (
-    <div className="flex min-h-screen bg-canvas">
+    <div className="min-h-screen bg-canvas">
+      <header className="flex min-h-[60px] items-center justify-between gap-4 bg-[#111b3d] px-5 text-white md:px-6">
+        <div className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
+          <span>ERP Portal</span>
+          <span className="rounded bg-[#1976d2] px-2 py-1 text-xs font-bold tracking-wide">ERP HQ</span>
+        </div>
+        <div className="flex items-center gap-5 text-sm text-[#c9d3e8]">
+          <span className="hidden min-w-72 rounded border border-[#263968] bg-[#182653] px-3.5 py-2.5 lg:block">⌕ 전표, 수주, 구매 검색</span>
+          <span className="whitespace-nowrap">● {user?.name ?? 'ERP 관리자'}</span>
+        </div>
+      </header>
+      <nav className="flex min-h-[52px] overflow-x-auto bg-[#1b2a57] text-[#c4cde0]" aria-label="ERP 업무 메뉴">
+        {HEADER_NAV_ITEMS.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            className={({ isActive }) => cn('grid min-w-20 place-items-center px-3 text-sm font-bold whitespace-nowrap', isActive && 'bg-[#1e7ddd] text-white')}
+          >
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+    <div className="flex min-h-[calc(100vh-112px)]">
       <aside
         className={cn(
           'shrink-0 overflow-hidden border-r border-border-default bg-card p-3 transition-all duration-200 ease-in-out',
@@ -158,6 +182,7 @@ export default function AppShell() {
           <Outlet />
         </main>
       </div>
+    </div>
     </div>
   )
 }
