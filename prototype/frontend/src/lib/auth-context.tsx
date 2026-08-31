@@ -10,7 +10,16 @@ import {
   setTokens,
 } from './api'
 import type { User } from './types'
-import { consumeSsoCallback, hasSsoError, startSilentSsoLogin } from './oidc'
+import {
+  clearSsoAttempt,
+  consumeSsoCallback,
+  hasSsoError,
+  isSessionMissingError,
+  OidcError,
+  ssoErrorMessage,
+  startInteractiveSsoLogin,
+  startSilentSsoLogin,
+} from './oidc'
 
 interface AuthContextValue {
   user: User | null
@@ -48,12 +57,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return
         }
         if (hasSsoError()) {
-          setSsoError('All-in-One에서 먼저 로그인한 뒤 다시 접속하세요')
+          // Keycloak 세션만 없는 경우라면 안내로 끝내지 않고 곧바로 로그인 화면으로 보낸다.
+          // ERP에서 바로 SSO 로그인이 되어야 한다는 요구사항(2026-07-31).
+          if (isSessionMissingError()) {
+            await startInteractiveSsoLogin()
+            return
+          }
+          setSsoError(ssoErrorMessage() ?? 'SSO 로그인에 실패했습니다')
           return
         }
         await startSilentSsoLogin()
       } catch (error) {
         setUser(null)
+        // silent 시도가 이미 소진된 경우에도 대화형 로그인으로 한 번 더 진행한다.
+        if (error instanceof OidcError && !hasSsoError()) {
+          try {
+            await startInteractiveSsoLogin()
+            return
+          } catch (interactiveError) {
+            setSsoError(interactiveError instanceof Error ? interactiveError.message : 'SSO 로그인에 실패했습니다')
+            return
+          }
+        }
         setSsoError(error instanceof Error ? error.message : 'SSO 로그인에 실패했습니다')
       } finally {
         setLoading(false)
@@ -72,6 +97,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 서버 호출이 실패해도 로컬 세션은 반드시 정리한다.
     }
     clearTokens()
+    // 가드를 풀어두지 않으면 로그아웃 후 재진입 시 SSO 재시도가 막힌다.
+    clearSsoAttempt()
     setUser(null)
   }
 

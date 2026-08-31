@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
   Database,
@@ -17,7 +17,6 @@ import {
   FileText,
   Bell,
   LogOut,
-  Boxes,
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react'
@@ -63,6 +62,7 @@ const ROLE_COLOR: Record<string, string> = {
 export default function AppShell() {
   const { user, hasRole, logout } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   // ChatGPT 스타일 사이드바 접기/펼치기. 데스크탑에서만 토글 가능 — 모바일은 항상 아이콘 레일 폭(w-16)
   // 으로 고정해 좁은 화면에서 레이아웃이 깨지지 않게 한다(요청: "모바일에서는 1열 기준으로 보정").
   // 선택 상태는 localStorage에 저장해 새로고침 후에도 유지된다.
@@ -82,6 +82,7 @@ export default function AppShell() {
   }
 
   const visibleItems = NAV_ITEMS.filter((item) => !item.roles || hasRole(...item.roles, '관리자'))
+  const activeItem = visibleItems.find((item) => location.pathname.startsWith(item.to))
 
   return (
     <div className="min-h-screen bg-canvas">
@@ -114,16 +115,13 @@ export default function AppShell() {
           !collapsed && 'md:w-56',
         )}
       >
-        <div className="mb-2 flex items-center gap-2 px-1 py-2">
-          <Boxes size={20} className="shrink-0 text-brand" />
-          <span
-            className={cn(
-              'truncate text-sm font-semibold text-text-primary',
-              collapsed ? 'hidden' : 'hidden md:inline',
-            )}
-          >
-            AX ERP
-          </span>
+        <div className="-mx-3 -mt-3 mb-3 bg-[#1b2a57] px-4 py-5 text-white">
+          <p className={cn('truncate text-base font-bold leading-tight', collapsed ? 'hidden' : 'hidden md:block')}>
+            {activeItem?.label ?? 'MY'}
+          </p>
+          <p className={cn('mt-1 text-xs text-slate-300', collapsed ? 'hidden' : 'hidden md:block')}>
+            2개 그룹 · {visibleItems.length}개 메뉴
+          </p>
         </div>
 
         {/* 접기/펼치기 토글 — 모바일에서는 항상 아이콘 레일이라 데스크탑(md 이상)에서만 노출 */}

@@ -20,6 +20,7 @@ from .auth import (
     hash_password, verify_password, issue_tokens, delete_refresh_token, rotate_tokens,
     RefreshTokenReuseDetected, current_user, require_roles,
 )
+from .oidc import OidcTokenInvalid, OidcUnavailable, verify_access_token
 from .integrations import router as integrations_router
 from .ai_agent import router as ai_agent_router
 from .reference_data import router as reference_data_router
@@ -604,6 +605,9 @@ def login(body: dict = Body(...), user_agent: str = Header(None)):
     if user is None or not verify_password(body["password"], user["password_hash"]):
         conn.close()
         raise HTTPException(401, "이메일 또는 비밀번호가 올바르지 않습니다")
+    if not user.get("is_active", 1):
+        conn.close()
+        raise HTTPException(403, "비활성화된 계정입니다")
     tokens = issue_tokens(conn, user["user_id"], user["name"], user["email"], user_agent=user_agent)
     conn.commit()
     conn.close()
@@ -616,26 +620,27 @@ def login(body: dict = Body(...), user_agent: str = Header(None)):
 
 @app.post("/api/auth/sso")
 def login_with_sso(authorization: str = Header(None), user_agent: str = Header(None)):
-    """Keycloak userinfo 검증 뒤 기존 ERP 사용자에게만 도메인 세션을 발급한다."""
+    """Keycloak access token을 JWKS로 로컬 검증한 뒤 기존 활성 ERP 사용자에게만 도메인 세션을 발급한다.
+
+    검증 항목은 서명(RS256), iss, exp, azp(ax-erp-web), openid scope다. azp를 확인하지 않으면 Realm 내
+    다른 클라이언트의 토큰까지 ERP 세션으로 교환되는 confused deputy가 생긴다.
+    """
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "SSO 토큰이 필요합니다")
-    issuer = os.environ.get("OIDC_ISSUER", "http://localhost:8081/realms/ax-enterprise").rstrip("/")
+    token = authorization[len("Bearer "):].strip()
     try:
-        response = httpx.get(
-            f"{issuer}/protocol/openid-connect/userinfo",
-            headers={"Authorization": authorization},
-            timeout=5.0,
-        )
-    except httpx.HTTPError:
+        claims = verify_access_token(token)
+    except OidcUnavailable:
         raise HTTPException(503, "SSO 사용자 정보를 확인할 수 없습니다")
-    if response.status_code != 200:
-        raise HTTPException(401, "유효하지 않은 SSO 토큰입니다")
-    email = response.json().get("email")
+    except OidcTokenInvalid as e:
+        raise HTTPException(401, str(e))
+    email = claims.get("email")
     if not email:
         raise HTTPException(401, "SSO 계정 이메일이 없습니다")
     conn = get_conn()
     user = one(run(conn, "SELECT * FROM app_user WHERE email=?", (email,)))
-    if user is None:
+    # is_active는 0010 마이그레이션으로 추가된다. stamp head로 넘어온 구 DB를 대비해 기본값을 둔다.
+    if user is None or not user.get("is_active", 1):
         conn.close()
         raise HTTPException(403, "ERP 접근 권한이 없습니다")
     tokens = issue_tokens(conn, user["user_id"], user["name"], user["email"], user_agent=user_agent)
