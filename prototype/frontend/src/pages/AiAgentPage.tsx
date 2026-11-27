@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Sparkles } from 'lucide-react'
+import { Sparkles, ArrowRight } from 'lucide-react'
 import { apiGet, apiPost, ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
@@ -83,6 +84,36 @@ export default function AiAgentPage() {
       <p className="text-xs text-text-secondary">규칙기반 추천만 제공하며, 실제 실행은 사람이 버튼을 눌러야 합니다.</p>
       {error && <p className="text-xs text-danger">{error}</p>}
       {msg && <p className="text-xs text-success">{msg}</p>}
+
+      <Card>
+        <AgentCardHeader title="AI Copilot 요약 및 실행 바로가기" />
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="neutral">재발주 추천 {(buyer.data ?? []).length}건</Badge>
+          <Badge variant="neutral">생산 우선순위 {(scheduler.data ?? []).length}건</Badge>
+          <Badge variant="neutral">수요/재고 정책 {(demandPlanner.data ?? []).length}건</Badge>
+          <Badge variant="neutral">품질 이상 {(quality.data ?? []).length}건</Badge>
+          {canApply && <Badge variant="neutral">CFO 인사이트 {(cfo.data ?? []).length}건</Badge>}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link to="/procurement?tab=orders" className="inline-flex items-center gap-1 rounded-control border border-border-default px-2.5 py-1 text-xs text-text-primary hover:bg-brand-soft">
+            구매발주(MM-002) <ArrowRight size={12} />
+          </Link>
+          <Link to="/approvals" className="inline-flex items-center gap-1 rounded-control border border-border-default px-2.5 py-1 text-xs text-text-primary hover:bg-brand-soft">
+            전자결재 승인함 <ArrowRight size={12} />
+          </Link>
+          <Link to="/production" className="inline-flex items-center gap-1 rounded-control border border-border-default px-2.5 py-1 text-xs text-text-primary hover:bg-brand-soft">
+            생산오더(PP-001) <ArrowRight size={12} />
+          </Link>
+          <Link to="/quality" className="inline-flex items-center gap-1 rounded-control border border-border-default px-2.5 py-1 text-xs text-text-primary hover:bg-brand-soft">
+            품질검사(QM-001) <ArrowRight size={12} />
+          </Link>
+          {canApply && (
+            <Link to="/finance?tab=statements" className="inline-flex items-center gap-1 rounded-control border border-border-default px-2.5 py-1 text-xs text-text-primary hover:bg-brand-soft">
+              손익·재무상태(FI-008) <ArrowRight size={12} />
+            </Link>
+          )}
+        </div>
+      </Card>
 
       <Card>
         <AgentCardHeader title="AI Buyer — 재발주 추천" />

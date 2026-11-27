@@ -35,3 +35,16 @@ body {
   background: var(--color-canvas);
   color: var(--color-text-primary);
 }
+
+.print-root {
+  display: none;
+}
+
+@media print {
+  #root {
+    display: none !important;
+  }
+  .print-root {
+    display: block !important;
+  }
+}

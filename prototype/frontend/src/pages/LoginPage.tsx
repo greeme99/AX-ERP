@@ -1,11 +1,16 @@
 import { useState } from 'react'
+import { Navigate } from 'react-router-dom'
 import { useAuth } from '@/lib/auth-context'
 import { clearSsoAttempt, startInteractiveSsoLogin } from '@/lib/oidc'
 
 export default function LoginPage() {
-  const { ssoError } = useAuth()
+  const { user, loading, ssoError } = useAuth()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  if (!loading && user) {
+    return <Navigate to="/dashboard" replace />
+  }
 
   // 포털을 거치지 않고 여기서 바로 Keycloak 로그인으로 진입한다 (2026-07-31 요구사항).
   async function signIn() {

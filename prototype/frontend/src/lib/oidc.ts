@@ -77,8 +77,9 @@ async function authorize(silent: boolean) {
     client_id: clientId,
     redirect_uri: callbackUrl(),
     response_type: 'code',
-    // openid는 필수다. 없으면 Keycloak 26 userinfo가 insufficient_scope(403)를 반환한다.
-    scope: 'openid ax-claims',
+    // openid는 필수다. 없으면 Keycloak 26 userinfo가 insufficient_scope(403)를 반환하고
+    // email·profile이 없으면 userinfo 응답에 email·name이 누락될 수 있다.
+    scope: 'openid email profile ax-claims',
     code_challenge: await createChallenge(verifier),
     code_challenge_method: 'S256',
     state,

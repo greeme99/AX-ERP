@@ -7,13 +7,18 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import type { Material, Customer, Vendor } from '@/lib/types'
+
+type MdmTab = 'all' | 'materials' | 'customers' | 'vendors'
 
 export default function MdmPage() {
   const { hasRole } = useAuth()
   const canWrite = hasRole('관리자')
   const qc = useQueryClient()
   const [error, setError] = useState('')
+  const [tab, setTab] = useState<MdmTab>('all')
+  const [keyword, setKeyword] = useState('')
 
   const materials = useQuery({ queryKey: ['materials'], queryFn: () => apiGet<Material[]>('/api/materials') })
   const customers = useQuery({ queryKey: ['customers'], queryFn: () => apiGet<Customer[]>('/api/customers') })
@@ -48,11 +53,53 @@ export default function MdmPage() {
     }
   }
 
+  const q = keyword.trim().toLowerCase()
+  const filteredMaterials = (materials.data ?? []).filter(
+    (m) => !q || m.code.toLowerCase().includes(q) || m.name.toLowerCase().includes(q),
+  )
+  const filteredCustomers = (customers.data ?? []).filter(
+    (c) => !q || (c.code ?? '').toLowerCase().includes(q) || c.name.toLowerCase().includes(q),
+  )
+  const filteredVendors = (vendors.data ?? []).filter(
+    (v) => !q || (v.code ?? '').toLowerCase().includes(q) || v.name.toLowerCase().includes(q),
+  )
+
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold text-text-primary">기준정보</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-text-primary">기준정보</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="코드·명칭 검색..."
+            className="h-8 w-56 text-xs"
+          />
+          <div className="flex gap-1">
+            {([
+              ['all', '전체'],
+              ['materials', `품목 (${filteredMaterials.length})`],
+              ['customers', `고객 (${filteredCustomers.length})`],
+              ['vendors', `공급사 (${filteredVendors.length})`],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={cn(
+                  'rounded-control px-2.5 py-1 text-xs font-medium text-text-secondary hover:bg-brand-soft',
+                  tab === key && 'bg-brand-soft text-brand',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
       {error && <p className="text-xs text-danger">{error}</p>}
 
+      {(tab === 'all' || tab === 'materials') && (
       <div className={canWrite ? 'grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]' : ''}>
         {canWrite && (
           <Card>
@@ -90,7 +137,7 @@ export default function MdmPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(materials.data ?? []).map((m) => (
+              {filteredMaterials.map((m) => (
                 <TableRow key={m.material_id}>
                   <TableCell>{m.code}</TableCell>
                   <TableCell>{m.name}</TableCell>
@@ -104,7 +151,9 @@ export default function MdmPage() {
           </Table>
         </Card>
       </div>
+      )}
 
+      {(tab === 'all' || tab === 'customers') && (
       <div className={canWrite ? 'grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]' : ''}>
         {canWrite && (
           <Card>
@@ -134,7 +183,7 @@ export default function MdmPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(customers.data ?? []).map((c) => (
+              {filteredCustomers.map((c) => (
                 <TableRow key={c.customer_id}>
                   <TableCell>{c.code}</TableCell>
                   <TableCell>{c.name}</TableCell>
@@ -147,7 +196,9 @@ export default function MdmPage() {
           </Table>
         </Card>
       </div>
+      )}
 
+      {(tab === 'all' || tab === 'vendors') && (
       <div className={canWrite ? 'grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]' : ''}>
         {canWrite && (
           <Card>
@@ -176,7 +227,7 @@ export default function MdmPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(vendors.data ?? []).map((v) => (
+              {filteredVendors.map((v) => (
                 <TableRow key={v.vendor_id}>
                   <TableCell>{v.code}</TableCell>
                   <TableCell>{v.name}</TableCell>
@@ -188,6 +239,7 @@ export default function MdmPage() {
           </Table>
         </Card>
       </div>
+      )}
     </div>
   )
 }

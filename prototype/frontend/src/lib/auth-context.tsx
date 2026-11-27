@@ -43,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     registerForceLogout(() => setUser(null))
 
     async function restoreSession() {
+      let redirecting = false
       try {
         if (getAccessToken()) {
           const me = await apiGet<User>('/api/auth/me')
@@ -60,28 +61,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Keycloak 세션만 없는 경우라면 안내로 끝내지 않고 곧바로 로그인 화면으로 보낸다.
           // ERP에서 바로 SSO 로그인이 되어야 한다는 요구사항(2026-07-31).
           if (isSessionMissingError()) {
+            redirecting = true
             await startInteractiveSsoLogin()
             return
           }
           setSsoError(ssoErrorMessage() ?? 'SSO 로그인에 실패했습니다')
           return
         }
+        redirecting = true
         await startSilentSsoLogin()
       } catch (error) {
+        redirecting = false
         setUser(null)
         // silent 시도가 이미 소진된 경우에도 대화형 로그인으로 한 번 더 진행한다.
         if (error instanceof OidcError && !hasSsoError()) {
           try {
+            redirecting = true
             await startInteractiveSsoLogin()
             return
           } catch (interactiveError) {
+            redirecting = false
             setSsoError(interactiveError instanceof Error ? interactiveError.message : 'SSO 로그인에 실패했습니다')
             return
           }
         }
         setSsoError(error instanceof Error ? error.message : 'SSO 로그인에 실패했습니다')
       } finally {
-        setLoading(false)
+        if (!redirecting) setLoading(false)
       }
     }
     restoreSession()

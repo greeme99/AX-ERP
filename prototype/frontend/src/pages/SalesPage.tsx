@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Printer } from 'lucide-react'
 import { apiGet, apiPost, ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
@@ -11,6 +13,8 @@ import { KpiCard } from '@/components/KpiCard'
 import { LineItemsEditor } from '@/components/LineItemsEditor'
 import { WarehousePicker } from '@/components/WarehousePicker'
 import { StatusBadge } from '@/components/StatusBadge'
+import { ListFilterBar, downloadCsv } from '@/components/ListFilterBar'
+import PrintableDocument, { type PrintDoc } from '@/components/PrintableDocument'
 import { cn } from '@/lib/utils'
 import type {
   Material, Customer, Warehouse, Plant, SalesOrder, LineItem,
@@ -35,7 +39,19 @@ export default function SalesPage() {
   const { hasRole } = useAuth()
   const canWrite = hasRole('영업담당', '관리자')
   const qc = useQueryClient()
+  const [searchParams] = useSearchParams()
   const [tab, setTab] = useState<TabKey>('orders')
+  useEffect(() => {
+    const q = searchParams.get('tab') as TabKey | null
+    if (q && TABS.some((t) => t.key === q)) setTab(q)
+  }, [searchParams])
+  const [selectedSoId, setSelectedSoId] = useState<number | null>(null)
+  const [printDoc, setPrintDoc] = useState<PrintDoc | null>(null)
+  const [showCreateSO, setShowCreateSO] = useState(false)
+  const [soKeyword, setSoKeyword] = useState('')
+  const [soStatus, setSoStatus] = useState('ALL')
+  const [soFrom, setSoFrom] = useState('')
+  const [soTo, setSoTo] = useState('')
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
 
@@ -57,6 +73,128 @@ export default function SalesPage() {
   const [customerId, setCustomerId] = useState<number | null>(null)
   const [lines, setLines] = useState<LineItem[]>([{ material_id: 0, qty: 1, price: 0 }])
   const salesOrders = useQuery({ queryKey: ['sales-orders'], queryFn: () => apiGet<SalesOrder[]>('/api/sales-orders'), enabled: tab === 'orders' })
+  const atpList = useQuery({
+    queryKey: ['sales-atp'],
+    queryFn: () => apiGet<Array<{ material_id: number; code: string; name: string; on_hand: number; reserved: number; atp: number }>>('/api/sales/atp'),
+    enabled: tab === 'orders',
+  })
+  const creditStatus = useQuery({
+    queryKey: ['sales-credit', customerId],
+    queryFn: () => apiGet<{ customer_name: string; credit_limit: number; open_ar: number; open_so: number; remaining: number; exceeded: boolean }>(`/api/sales/credit-status/${customerId}`),
+    enabled: tab === 'orders' && !!customerId,
+  })
+  const soDetail = useQuery({
+    queryKey: ['sales-order-detail', selectedSoId],
+    queryFn: () => apiGet<SalesOrder & { lines?: Array<{ line_id?: number; material_id: number; material_name?: string; qty: number; price: number }> }>(`/api/sales-orders/${selectedSoId}`),
+    enabled: tab === 'orders' && selectedSoId !== null,
+  })
+  const atpMap = new Map((atpList.data ?? []).map((a) => [a.material_id, a]))
+  const newSoTotal = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0)
+
+  type SoDetailType = SalesOrder & { lines?: Array<{ line_id?: number; material_id: number; material_name?: string; qty: number; price: number }> }
+
+  function openStatementPrint(targetSo?: SoDetailType) {
+    const so = targetSo ?? soDetail.data
+    if (!so) return
+    const soLines = so.lines ?? []
+    const supply = soLines.reduce((s, l) => s + l.qty * l.price, 0)
+    const vat = Math.round(supply * 0.1)
+    const cust = (customers.data ?? []).find((c) => c.customer_id === so.customer_id)
+    setPrintDoc({
+      title: '거 래 명 세 서',
+      docNo: so.external_no || `SO-${so.so_id}`,
+      issuedAt: so.order_date,
+      counterpartyLabel: '공급받는자',
+      counterparty: [
+        { label: '고객코드', value: cust?.code ?? String(so.customer_id) },
+        { label: '고객명', value: cust?.name ?? so.customer_name ?? '-' },
+      ],
+      meta: [
+        { label: '수주번호', value: `SO#${so.so_id}` },
+        { label: '수주일', value: so.order_date },
+        { label: '상태', value: so.status },
+        { label: '품목 수', value: `${soLines.length} 건` },
+      ],
+      columns: [
+        { key: 'no', label: 'No', align: 'center' },
+        { key: 'name', label: '품목명' },
+        { key: 'qty', label: '수량', align: 'right' },
+        { key: 'price', label: '단가', align: 'right' },
+        { key: 'amount', label: '공급가액', align: 'right' },
+      ],
+      rows: soLines.map((l, idx) => ({
+        no: idx + 1,
+        name: l.material_name ?? `품목#${l.material_id}`,
+        qty: l.qty,
+        price: l.price,
+        amount: l.qty * l.price,
+      })),
+      totals: [
+        { label: '공급가액', value: currency(supply) },
+        { label: '부가세 (10%)', value: currency(vat) },
+        { label: '합계금액', value: currency(supply + vat) },
+      ],
+      note: '· 상기와 같이 거래 내역을 명세합니다.',
+      signatures: ['담당', '인수자'],
+    })
+  }
+
+  async function printOrderById(soId: number) {
+    setSelectedSoId(soId)
+    try {
+      const detail = await apiGet<SoDetailType>(`/api/sales-orders/${soId}`)
+      openStatementPrint(detail)
+    } catch (err) {
+      fail(err, '거래명세서 조회 실패')
+    }
+  }
+
+  async function printQuotationById(quotationId: number) {
+    try {
+      const q = await apiGet<Quotation>(`/api/quotations/${quotationId}`)
+      const qLinesList = q.lines ?? []
+      const supply = qLinesList.reduce((s, l) => s + l.qty * l.unit_price, 0)
+      const vat = Math.round(supply * 0.1)
+      setPrintDoc({
+        title: '견 적 서',
+        docNo: `QT-${q.quotation_id}`,
+        issuedAt: q.quotation_date,
+        counterpartyLabel: '수신 (고객)',
+        counterparty: [
+          { label: '고객명', value: q.customer_name ?? `고객#${q.customer_id}` },
+          { label: '상태', value: q.status },
+        ],
+        meta: [
+          { label: '견적번호', value: `QT#${q.quotation_id}` },
+          { label: '견적일', value: q.quotation_date },
+          { label: '품목 수', value: `${qLinesList.length} 건` },
+        ],
+        columns: [
+          { key: 'no', label: 'No', align: 'center' },
+          { key: 'name', label: '품목명' },
+          { key: 'qty', label: '수량', align: 'right' },
+          { key: 'price', label: '단가', align: 'right' },
+          { key: 'amount', label: '공급가액', align: 'right' },
+        ],
+        rows: qLinesList.map((l, idx) => ({
+          no: idx + 1,
+          name: l.material_name ?? `품목#${l.material_id}`,
+          qty: l.qty,
+          price: l.unit_price,
+          amount: l.qty * l.unit_price,
+        })),
+        totals: [
+          { label: '공급가액', value: currency(supply) },
+          { label: '부가세 (10%)', value: currency(vat) },
+          { label: '합계금액', value: currency(supply + vat) },
+        ],
+        note: '· 견적 유효기간은 발행일로부터 30일입니다.',
+        signatures: ['영업담당', '팀장'],
+      })
+    } catch (err) {
+      fail(err, '견적서 조회 실패')
+    }
+  }
   const createSO = useMutation({
     mutationFn: (body: { customer_id: number; lines: LineItem[] }) => apiPost('/api/sales-orders', body),
     onSuccess: () => {
@@ -118,7 +256,7 @@ export default function SalesPage() {
   const [ppMaterialId, setPpMaterialId] = useState<number | null>(null)
   const [ppCustomerId, setPpCustomerId] = useState<number | null>(null)
   const [ppPrice, setPpPrice] = useState('')
-  const pricePolicies = useQuery({ queryKey: ['price-policies'], queryFn: () => apiGet<PricePolicy[]>('/api/price-policies'), enabled: tab === 'price' })
+  const pricePolicies = useQuery({ queryKey: ['price-policies'], queryFn: () => apiGet<PricePolicy[]>('/api/price-policies'), enabled: tab === 'price' || tab === 'orders' })
   const createPricePolicy = useMutation({
     mutationFn: (body: { material_id: number; customer_id: number | null; unit_price: number }) => apiPost('/api/price-policies', body),
     onSuccess: () => {
@@ -247,9 +385,49 @@ export default function SalesPage() {
         ))}
       </div>
 
-      {tab === 'orders' && (
+      {tab === 'orders' && (() => {
+        const filteredSOs = (salesOrders.data ?? []).filter((so) => {
+          const q = soKeyword.trim().toLowerCase()
+          if (q && !`${so.so_id} ${so.external_no ?? ''} ${so.customer_name ?? ''}`.toLowerCase().includes(q)) return false
+          if (soStatus !== 'ALL' && so.status !== soStatus) return false
+          if (soFrom && so.order_date < soFrom) return false
+          if (soTo && so.order_date > soTo) return false
+          return true
+        })
+        return (
         <div className="space-y-4">
-          {canWrite && (
+          <ListFilterBar
+            keyword={soKeyword}
+            onKeywordChange={setSoKeyword}
+            keywordPlaceholder="SO#, 원본번호, 고객 검색..."
+            status={soStatus}
+            onStatusChange={setSoStatus}
+            statusOptions={[
+              { value: 'OPEN', label: '진행(OPEN)' },
+              { value: 'DELIVERED', label: '출하(DELIVERED)' },
+              { value: 'INVOICED', label: '청구(INVOICED)' },
+            ]}
+            dateFrom={soFrom}
+            dateTo={soTo}
+            onDateFromChange={setSoFrom}
+            onDateToChange={setSoTo}
+            onReset={() => { setSoKeyword(''); setSoStatus('ALL'); setSoFrom(''); setSoTo('') }}
+            onExportCsv={() =>
+              downloadCsv(
+                '수주목록.csv',
+                ['SO#', '원본번호', '고객', '일자', '상태'],
+                filteredSOs.map((s) => [s.so_id, s.external_no, s.customer_name, s.order_date, s.status]),
+              )
+            }
+            rightSlot={
+              canWrite ? (
+                <Button type="button" size="sm" onClick={() => setShowCreateSO((v) => !v)} className="h-8 text-xs">
+                  {showCreateSO ? '등록 닫기' : '+ 수주 등록'}
+                </Button>
+              ) : null
+            }
+          />
+          {canWrite && showCreateSO && (
             <Card>
               <CardHeader><CardTitle>수주 등록</CardTitle></CardHeader>
               <form onSubmit={submitSO} className="space-y-3">
@@ -257,31 +435,79 @@ export default function SalesPage() {
                   <option value="">고객 선택</option>
                   {(customers.data ?? []).map((c) => <option key={c.customer_id} value={c.customer_id}>{c.name}</option>)}
                 </Select>
-                <LineItemsEditor materials={materials.data ?? []} lines={lines} withPrice onChange={setLines} />
+                <LineItemsEditor
+                  materials={materials.data ?? []}
+                  lines={lines}
+                  withPrice
+                  onChange={(next) => {
+                    const policies = pricePolicies.data ?? []
+                    setLines(
+                      next.map((l) => {
+                        if (l.material_id > 0 && (!l.price || l.price === 0)) {
+                          const match =
+                            policies.find((p) => p.material_id === l.material_id && p.customer_id === customerId) ??
+                            policies.find((p) => p.material_id === l.material_id && !p.customer_id)
+                          if (match) return { ...l, price: match.unit_price }
+                        }
+                        return l
+                      }),
+                    )
+                  }}
+                />
+                {customerId && creditStatus.data && (
+                  <div className={cn('rounded-control border px-3 py-2 text-xs', creditStatus.data.remaining - newSoTotal < 0 ? 'border-danger/40 bg-danger/10 text-danger' : 'border-border-default bg-canvas text-text-secondary')}>
+                    여신한도 {currency(creditStatus.data.credit_limit)} · 잔여 {currency(creditStatus.data.remaining)}
+                    {newSoTotal > 0 && ` · 금번 수주 ${currency(newSoTotal)}`}
+                    {creditStatus.data.remaining - newSoTotal < 0 && ' (여신한도 초과)'}
+                  </div>
+                )}
+                {lines.some((l) => l.material_id > 0) && (
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {lines.filter((l) => l.material_id > 0).map((l, idx) => {
+                      const info = atpMap.get(l.material_id)
+                      if (!info) return null
+                      const short = info.atp < l.qty
+                      return (
+                        <span key={`${l.material_id}-${idx}`} className={cn('rounded px-2 py-1', short ? 'bg-danger/10 text-danger' : 'bg-brand-soft text-brand')}>
+                          {info.code} ATP: {info.atp.toLocaleString()} (현재고 {info.on_hand.toLocaleString()} - 예약 {info.reserved.toLocaleString()}){short ? ' · 재고부족' : ''}
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
                 <Button type="submit" disabled={createSO.isPending}>수주 등록</Button>
               </form>
             </Card>
           )}
           <Card>
-            <CardHeader><CardTitle>수주 목록</CardTitle></CardHeader>
+            <CardHeader><CardTitle>수주 목록 ({filteredSOs.length}건)</CardTitle></CardHeader>
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>SO#</TableHead><TableHead>원본번호</TableHead><TableHead>고객</TableHead>
-                  <TableHead>일자</TableHead><TableHead>상태</TableHead>
+                  <TableHead>일자</TableHead><TableHead>상태</TableHead><TableHead>출력</TableHead>
                   {canWrite && <TableHead>액션</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(salesOrders.data ?? []).map((so) => (
-                  <TableRow key={so.so_id}>
+                {filteredSOs.map((so) => (
+                  <TableRow
+                    key={so.so_id}
+                    onClick={() => setSelectedSoId(so.so_id)}
+                    className={cn('cursor-pointer hover:bg-brand-soft/40', selectedSoId === so.so_id && 'bg-brand-soft/60')}
+                  >
                     <TableCell>{so.so_id}</TableCell>
                     <TableCell>{so.external_no}</TableCell>
                     <TableCell>{so.customer_name}</TableCell>
                     <TableCell>{so.order_date}</TableCell>
                     <TableCell><StatusBadge status={so.status} /></TableCell>
+                    <TableCell onClick={(e) => e.stopPropagation()}>
+                      <Button type="button" size="sm" variant="outline" onClick={() => printOrderById(so.so_id)}>
+                        <Printer size={13} className="mr-1" /> 거래명세서 인쇄
+                      </Button>
+                    </TableCell>
                     {canWrite && (
-                      <TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-1">
                           <WarehousePicker
                             label="출하" warehouseType="FG" warehouses={warehouses.data ?? []} plants={plants.data ?? []}
@@ -296,8 +522,44 @@ export default function SalesPage() {
               </TableBody>
             </Table>
           </Card>
+
+          {selectedSoId !== null && soDetail.data && (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle>수주 상세 — SO#{soDetail.data.so_id} ({soDetail.data.external_no || '-'})</CardTitle>
+                <div className="flex items-center gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => openStatementPrint()}>
+                    <Printer size={14} className="mr-1" /> 거래명세서 출력
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedSoId(null)}>닫기</Button>
+                </div>
+              </CardHeader>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>품목명</TableHead>
+                    <TableHead className="text-right">수량</TableHead>
+                    <TableHead className="text-right">단가</TableHead>
+                    <TableHead className="text-right">공급가액</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(soDetail.data.lines ?? []).map((l, idx) => (
+                    <TableRow key={l.line_id ?? idx}>
+                      <TableCell>{l.material_name ?? `품목#${l.material_id}`}</TableCell>
+                      <TableCell className="text-right">{l.qty.toLocaleString()}</TableCell>
+                      <TableCell className="text-right">{currency(l.price)}</TableCell>
+                      <TableCell className="text-right font-medium">{currency(l.qty * l.price)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
+          <PrintableDocument doc={printDoc} onDone={() => setPrintDoc(null)} />
         </div>
-      )}
+        )
+      })()}
 
       {tab === 'quotations' && (
         <div className="space-y-4">
@@ -321,7 +583,7 @@ export default function SalesPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>견적#</TableHead><TableHead>고객</TableHead><TableHead>일자</TableHead>
-                  <TableHead>상태</TableHead><TableHead>전환된 수주</TableHead>
+                  <TableHead>상태</TableHead><TableHead>전환된 수주</TableHead><TableHead>출력</TableHead>
                   {canWrite && <TableHead>액션</TableHead>}
                 </TableRow>
               </TableHeader>
@@ -333,6 +595,11 @@ export default function SalesPage() {
                     <TableCell>{q.quotation_date}</TableCell>
                     <TableCell><StatusBadge status={q.status} /></TableCell>
                     <TableCell>{q.converted_so_id ?? '-'}</TableCell>
+                    <TableCell>
+                      <Button type="button" size="sm" variant="outline" onClick={() => printQuotationById(q.quotation_id)}>
+                        <Printer size={13} className="mr-1" /> 견적서 인쇄
+                      </Button>
+                    </TableCell>
                     {canWrite && (
                       <TableCell>
                         {q.status === 'APPROVED' && (
@@ -348,6 +615,7 @@ export default function SalesPage() {
               </TableBody>
             </Table>
           </Card>
+          <PrintableDocument doc={printDoc} onDone={() => setPrintDoc(null)} />
         </div>
       )}
 

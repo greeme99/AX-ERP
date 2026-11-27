@@ -30,6 +30,8 @@ from .logistics import router as logistics_router
 from .production_ext import router as production_ext_router, assert_period_not_closed
 from .quality_ext import router as quality_ext_router
 from .procurement_ext import router as procurement_ext_router
+from .finance_ext import router as finance_ext_router
+from .sales_mm_ext import router as sales_mm_ext_router, PO_APPROVAL_LIMIT
 from .lot_tracking import (
     router as lot_tracking_router, create_lot, consume_lots_fifo, generate_serials,
     count_lot_inconsistencies,
@@ -60,6 +62,8 @@ app.include_router(logistics_router)
 app.include_router(production_ext_router)
 app.include_router(quality_ext_router)
 app.include_router(procurement_ext_router)
+app.include_router(finance_ext_router)
+app.include_router(sales_mm_ext_router)
 
 
 @app.on_event("startup")
@@ -358,15 +362,22 @@ def create_po(body: dict = Body(...), user: dict = Depends(require_roles("구매
         conn, "INSERT INTO purchase_order (vendor_id, pr_id, po_type) VALUES (?,?,?)",
         (body["vendor_id"], body.get("pr_id"), po_type), "po_id",
     )
+    total_amount = 0.0
     for line in body["lines"]:
         require(line, "material_id", "qty")
+        qty = float(line["qty"])
+        price = float(line.get("price", 0))
+        total_amount += qty * price
         run(conn, "INSERT INTO po_line (po_id, material_id, qty, price) VALUES (?,?,?,?)",
-            (po_id, line["material_id"], line["qty"], line.get("price", 0)))
+            (po_id, line["material_id"], qty, price))
     if body.get("pr_id"):
         run(conn, "UPDATE purchase_requisition SET status='CONVERTED' WHERE pr_id=?", (body["pr_id"],))
+    approval_required = total_amount > PO_APPROVAL_LIMIT
+    if approval_required:
+        run(conn, "INSERT INTO approval_workflow (doc_type, doc_id) VALUES ('PO', ?)", (po_id,))
     conn.commit()
     conn.close()
-    return {"po_id": po_id}
+    return {"po_id": po_id, "total_amount": total_amount, "approval_required": approval_required}
 
 
 @app.post("/api/purchase-orders/{po_id}/goods-receipts")
@@ -748,6 +759,9 @@ def decide_approval(workflow_id: int, body: dict = Body(...), user: dict = Depen
     run(conn, "UPDATE approval_workflow SET status=? WHERE workflow_id=?", (body["status"], workflow_id))
     if wf["doc_type"] == "PR" and body["status"] == "APPROVED":
         run(conn, "UPDATE purchase_requisition SET status='APPROVED' WHERE pr_id=?", (wf["doc_id"],))
+    elif wf["doc_type"] == "PO":
+        po_status = "OPEN" if body["status"] == "APPROVED" else "REJECTED"
+        run(conn, "UPDATE purchase_order SET status=? WHERE po_id=?", (po_status, wf["doc_id"]))
     elif wf["doc_type"] == "QUOTATION":
         # v9: 견적 승인/반려. 승인 후 수주 전환은 별도 API(POST /quotations/{id}/convert-to-order)에서 처리.
         new_status = "APPROVED" if body["status"] == "APPROVED" else "REJECTED"
