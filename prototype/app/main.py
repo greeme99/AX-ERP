@@ -22,6 +22,7 @@ from .auth import (
 )
 from .oidc import OidcTokenInvalid, OidcUnavailable, verify_access_token
 from .integrations import router as integrations_router
+from .mdm_sync import router as mdm_sync_router
 from .ai_agent import router as ai_agent_router
 from .reference_data import router as reference_data_router
 from .sales_ext import router as sales_ext_router
@@ -53,6 +54,7 @@ FRONTEND_DIST_DIR = BASE_DIR.parent / "frontend" / "dist"
 
 app = FastAPI(title="AX ERP Prototype")
 app.include_router(integrations_router)
+app.include_router(mdm_sync_router)
 app.include_router(ai_agent_router)
 app.include_router(reference_data_router)
 app.include_router(lot_tracking_router)
