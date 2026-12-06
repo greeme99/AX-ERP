@@ -356,3 +356,54 @@ def mdm_bom_released(
         return {"applied": True, "parentMaterialId": parent_material_id, "lineCount": len(resolved_lines)}
     finally:
         conn.close()
+
+
+@router.post("/wms-warehouse-synced")
+def wms_warehouse_synced(
+    body: dict = Body(...),
+    x_internal_event_secret: str | None = Header(default=None),
+):
+    _verify_secret(x_internal_event_secret)
+    event_id, event_type, data = _assert_envelope(body)
+    wh_id = data.get("id")
+    wh_code = data.get("warehouseCode")
+    wh_name = data.get("warehouseName")
+    if not wh_id or not wh_code or not wh_name:
+        raise HTTPException(400, "warehouse payload 필수 필드(id, warehouseCode, warehouseName)가 누락되었습니다")
+
+    status = data.get("status") or "ACTIVE"
+    wh_type = "FG" if "FG" in str(wh_code).upper() else "RM"
+
+    conn = get_conn()
+    try:
+        _ensure_sync_tables(conn)
+        if _already_processed(conn, event_id):
+            conn.commit()
+            return {"applied": False, "reason": "DUPLICATE_EVENT"}
+
+        existing = one(run(conn, "SELECT warehouse_id FROM warehouse WHERE code=?", (wh_code,)))
+        if existing:
+            local_wid = int(existing["warehouse_id"])
+            run(
+                conn,
+                "UPDATE warehouse SET name=?, warehouse_type=? WHERE warehouse_id=?",
+                (wh_name, wh_type, local_wid),
+            )
+        else:
+            plant = one(run(conn, "SELECT plant_id FROM plant ORDER BY plant_id LIMIT 1"))
+            plant_id = int(plant["plant_id"]) if plant else None
+            local_wid = int(
+                insert_returning(
+                    conn,
+                    "INSERT INTO warehouse (code, plant_id, name, warehouse_type) VALUES (?,?,?,?)",
+                    (wh_code, plant_id, wh_name, wh_type),
+                    "warehouse_id",
+                )
+            )
+
+        _upsert_map(conn, "WAREHOUSE", str(wh_id), local_wid, str(wh_code), str(status))
+        _mark_processed(conn, event_id, event_type, body)
+        conn.commit()
+        return {"applied": True, "warehouseId": local_wid, "warehouseCode": wh_code}
+    finally:
+        conn.close()
