@@ -239,21 +239,24 @@ def mdm_partner_upserted(
                 existing = (
                     one(run(conn, "SELECT customer_id FROM customer WHERE customer_id=?", (mapped["local_id"],)))
                     if mapped
-                    else one(run(conn, "SELECT customer_id FROM customer WHERE name=?", (partner_name,)))
+                    else (
+                        one(run(conn, "SELECT customer_id FROM customer WHERE code=?", (str(partner_code),)))
+                        or one(run(conn, "SELECT customer_id FROM customer WHERE name=?", (partner_name,)))
+                    )
                 )
                 if existing:
                     cid = int(existing["customer_id"])
                     run(
                         conn,
-                        "UPDATE customer SET name=?, currency=?, payment_term=? WHERE customer_id=?",
-                        (partner_name, currency, payment_term, cid),
+                        "UPDATE customer SET code=?, name=?, currency=?, payment_term=? WHERE customer_id=?",
+                        (str(partner_code), partner_name, currency, payment_term, cid),
                     )
                 else:
                     cid = int(
                         insert_returning(
                             conn,
-                            "INSERT INTO customer (name, credit_limit, currency, payment_term) VALUES (?,?,?,?)",
-                            (partner_name, 0, currency, payment_term),
+                            "INSERT INTO customer (code, name, credit_limit, currency, payment_term) VALUES (?,?,?,?,?)",
+                            (str(partner_code), partner_name, 0, currency, payment_term),
                             "customer_id",
                         )
                     )
@@ -271,21 +274,24 @@ def mdm_partner_upserted(
                 existing = (
                     one(run(conn, "SELECT vendor_id FROM vendor WHERE vendor_id=?", (mapped["local_id"],)))
                     if mapped
-                    else one(run(conn, "SELECT vendor_id FROM vendor WHERE name=?", (partner_name,)))
+                    else (
+                        one(run(conn, "SELECT vendor_id FROM vendor WHERE code=?", (str(partner_code),)))
+                        or one(run(conn, "SELECT vendor_id FROM vendor WHERE name=?", (partner_name,)))
+                    )
                 )
                 if existing:
                     vid = int(existing["vendor_id"])
                     run(
                         conn,
-                        "UPDATE vendor SET name=?, payment_term=? WHERE vendor_id=?",
-                        (partner_name, payment_term, vid),
+                        "UPDATE vendor SET code=?, name=?, payment_term=? WHERE vendor_id=?",
+                        (str(partner_code), partner_name, payment_term, vid),
                     )
                 else:
                     vid = int(
                         insert_returning(
                             conn,
-                            "INSERT INTO vendor (name, payment_term, lead_time_days) VALUES (?,?,?)",
-                            (partner_name, payment_term, 7),
+                            "INSERT INTO vendor (code, name, payment_term, lead_time_days) VALUES (?,?,?,?)",
+                            (str(partner_code), partner_name, payment_term, 7),
                             "vendor_id",
                         )
                     )
