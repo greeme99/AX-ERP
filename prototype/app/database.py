@@ -61,31 +61,69 @@ def _alembic_config():
     project_dir = BASE_DIR.parent
     cfg = Config(str(project_dir / "alembic.ini"))
     cfg.set_main_option("script_location", str(project_dir / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", DATABASE_URL)
+    cfg.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
     return cfg
 
 
-def init_db(reset: bool = False):
-    """Alembic 마이그레이션으로 스키마를 최신 상태(head)로 맞춘다(v4, task-plan-mvp-infra.md 참고).
-    - 완전 신규 DB(테이블 없음): `alembic upgrade head` — 마이그레이션을 순서대로 적용해 처음부터 구성.
-    - 이번 전환 이전에 만들어진 기존 DB(테이블은 있으나 alembic_version 없음): 데이터 손실 없이
-      `alembic stamp head`로 "이미 head"라고 표시만 한다(head=현재 스키마와 동일하므로 안전).
-    - 이미 alembic으로 추적 중인 DB: `alembic upgrade head`로 신규 마이그레이션만 적용.
-    반환값 is_new는 main.py가 시드 실행 여부를 판단하는 데 그대로 사용한다(인터페이스 변경 없음)."""
-    if reset and IS_SQLITE and SQLITE_PATH.exists():
-        SQLITE_PATH.unlink()
+def _verify_mes_schema(revision="0012"):
+    """Fail closed if a previously stamped or partially migrated schema is incomplete."""
+    insp = inspect(engine)
+    required = {
+        "company": {"company_id", "code", "name"},
+        "app_user": {"user_id"},
+        "user_role": {"user_id", "role_id"},
+        "role": {"role_id", "name"},
+        "mes_completion_inbox": {"event_id", "mes_work_order_id", "erp_order_no", "payload_json", "review_status", "received_at"},
+        "mes_review": {"event_id", "revision", "state", "actor", "reason", "mapping", "work_order_id", "lot_no", "recorded_at"},
+    }
+    # Validate critical tables already promised by the current revision before advancing.
+    if revision in {"0010", "0011", "0012"}:
+        required["app_user"].add("is_active")
+    if revision not in {"0011", "0012"}:
+        required.pop("mes_completion_inbox")
+    if revision != "0012":
+        required.pop("mes_review")
+    for table, expected in required.items():
+        if not insp.has_table(table):
+            raise RuntimeError(f"ERP schema incomplete: missing {table}; verify backup and Alembic history before startup")
+        missing = expected - {c["name"] for c in insp.get_columns(table)}
+        if missing:
+            raise RuntimeError(f"ERP schema incomplete: {table} missing columns {sorted(missing)}")
+    for table, expected in (("mes_completion_inbox", {"event_id"}), ("mes_review", {"event_id", "revision"})):
+        if table not in required:
+            continue
+        if set(insp.get_pk_constraint(table).get("constrained_columns") or []) != expected:
+            raise RuntimeError(f"ERP schema incomplete: invalid {table} primary key")
+    if "mes_completion_inbox" not in required:
+        return
+    unique_columns = [set(x.get("column_names") or []) for x in insp.get_unique_constraints("mes_completion_inbox")]
+    unique_columns += [set(x.get("column_names") or []) for x in insp.get_indexes("mes_completion_inbox") if x.get("unique")
+                       and not any(k.endswith("_where") and v is not None for k,v in (x.get("dialect_options") or {}).items())]
+    if {"mes_work_order_id"} not in unique_columns:
+        raise RuntimeError("ERP schema incomplete: mes_completion_inbox requires unique mes_work_order_id")
 
+
+def init_db(reset: bool = False):
+    """Apply tracked additive migrations. Never guess or stamp an existing untracked schema."""
+    if reset:
+        raise RuntimeError("Automatic ERP database reset is disabled; use a new disposable test database")
     from alembic import command
+    from alembic.migration import MigrationContext
 
     insp = inspect(engine)
-    is_new = not insp.has_table("company")
-    has_alembic_version = insp.has_table("alembic_version")
+    tables = set(insp.get_table_names())
     cfg = _alembic_config()
-
-    if is_new:
-        command.upgrade(cfg, "head")
-    elif not has_alembic_version:
-        command.stamp(cfg, "head")
-    else:
-        command.upgrade(cfg, "head")
+    has_version = "alembic_version" in tables
+    is_new = not (tables - {"alembic_version"})
+    if not is_new and (not has_version or "company" not in tables):
+        raise RuntimeError("ERP untracked or partial schema; verify backup and actual baseline revision before migration")
+    if has_version:
+        with engine.connect() as conn:
+            revision = MigrationContext.configure(conn).get_current_revision()
+        if (not is_new and revision is None) or (is_new and revision is not None):
+            raise RuntimeError("ERP untracked or inconsistent Alembic history; verify backup and actual schema")
+        if not is_new:
+            _verify_mes_schema(revision)
+    command.upgrade(cfg, "head")
+    _verify_mes_schema()
     return is_new

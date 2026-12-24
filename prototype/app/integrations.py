@@ -73,7 +73,7 @@ def mes_work_order_completed(body: CompletionEvent, _auth: bool = Depends(requir
 
 @router.get("/mes/completions")
 def mes_completions(user: dict = Depends(require_roles("관리자", "생산담당"))):
-    return list_completions()
+    return list_completions(user)
 
 
 @router.post("/mes/production-result")

@@ -268,3 +268,48 @@ def test_p11_multi_work_orders_exact_code_and_total_capacity(review_case, client
     # Successful review remains non-posting, including multi-WO orders.
     with get_conn() as conn:
         assert one(run(conn,"SELECT COUNT(*) n FROM production_result r JOIN work_order w ON w.work_order_id=r.work_order_id WHERE w.prod_order_id=?",(po,)))["n"]==0
+
+
+@pytest.mark.parametrize("revoked_role",["관리자","생산담당"])
+def test_p12_live_reconciliation_roles_revoked_after_token_issue(review_case,client,tokens,revoked_role):
+    from app.auth import get_user_roles
+    e, read, post, body = review_case
+    # Preserve fixture account state; the old JWT must not authorize a currently revoked role.
+    key="admin" if revoked_role=="관리자" else "production"
+    if key=="admin": assert post()==200
+    with get_conn() as conn:
+        row=one(run(conn,"""SELECT u.user_id,r.role_id FROM app_user u JOIN user_role ur ON ur.user_id=u.user_id
+                  JOIN role r ON r.role_id=ur.role_id WHERE u.email=? AND r.name=?""",
+                  (key+"@standard-erp.local", revoked_role)))
+        run(conn,"DELETE FROM user_role WHERE user_id=? AND role_id=?",(row["user_id"],row["role_id"]))
+        conn.commit()
+    try:
+        assert client.get("/api/integrations/mes/completions",headers=tokens[key]).status_code==403
+        assert client.get(REVIEW,params={"event_id":e["id"]},headers=tokens[key]).status_code==403
+        if key=="admin": assert post("admin",action="APPROVED",revision=1,mapping=None)==403
+        else: assert post()==403
+    finally:
+        with get_conn() as conn:
+            run(conn,"INSERT INTO user_role(user_id,role_id) VALUES (?,?)",(row["user_id"],row["role_id"]))
+            conn.commit()
+    assert len(read()["history"])==(1 if key=="admin" else 0)
+
+
+def test_p12_deactivated_reviewer_cannot_use_stale_access_token(review_case,client,tokens):
+    e, read, post, body=review_case
+    assert post()==200
+    with get_conn() as conn:
+        admin=one(run(conn,"SELECT user_id,is_active FROM app_user WHERE email=?",("admin@standard-erp.local",)))
+        run(conn,"UPDATE app_user SET is_active=? WHERE user_id=?",(False,admin["user_id"]))
+        conn.commit()
+    try:
+        assert client.get("/api/integrations/mes/completions",headers=tokens["admin"]).status_code==403
+        assert client.get(REVIEW,params={"event_id":e["id"]},headers=tokens["admin"]).status_code==403
+        assert post("admin",action="APPROVED",revision=1,mapping=None)==403
+        assert post("admin",action="REJECTED",revision=1,mapping=None)==403
+    finally:
+        with get_conn() as conn:
+            run(conn,"UPDATE app_user SET is_active=? WHERE user_id=?",(admin["is_active"],admin["user_id"]))
+            conn.commit()
+    assert len(read()["history"])==1
+    assert post("admin",action="APPROVED",revision=1,mapping=None)==200
