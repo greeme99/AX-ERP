@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from .auth import require_roles
+from .auth import require_roles, require_current_roles
 from .database import IS_SQLITE, get_conn, one, rows_to_list, run
 from .mes_completion import CompletionEvent, Nonempty, review_status
 
@@ -85,11 +85,12 @@ def context(conn, event_id):
 
 def detail(event_id: str, user: dict = Depends(reviewer)):
     with get_conn() as conn:
+        roles = require_current_roles(conn, user, "관리자", "생산담당")
         p, history = context(conn, event_id)
         last = history[-1] if history else {}
         return dict(history=history, options=candidates(conn, p, event_id),
-                    submit="생산담당" in user["roles"],
-                    decide="관리자" in user["roles"] and last.get("actor") != int(user["user_id"]))
+                    submit="생산담당" in roles,
+                    decide="관리자" in roles and last.get("actor") != int(user["user_id"]))
 
 
 def decide(body: Decision, user: dict = Depends(reviewer)):
@@ -105,6 +106,9 @@ def decide(body: Decision, user: dict = Depends(reviewer)):
             run(conn, "LOCK TABLE mes_review IN SHARE ROW EXCLUSIVE MODE")
             run(conn, """LOCK TABLE production_order, work_order, material, plant, warehouse,
                        production_result, production_close, lot IN SHARE MODE""")
+            # Prevent concurrent deactivation/role revocation during the authorization+decision transaction.
+            run(conn, "LOCK TABLE app_user, user_role, role IN SHARE MODE")
+        require_current_roles(conn, user, "생산담당" if submitting else "관리자")
         p, history = context(conn, body.event_id)
         last = history[-1] if history else {}
         allowed = (None, "REJECTED") if submitting else ("SUBMITTED",)

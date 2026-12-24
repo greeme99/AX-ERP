@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, StringConstraints, Field, field_validator, model_validator
 from .database import get_conn, one, run, rows_to_list
+from .auth import require_current_roles
 
 Nonempty = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=200)]
 Quantity = Annotated[str, StringConstraints(strict=True, pattern=r"^(0|[1-9][0-9]{0,11})(\.[0-9]{1,3})?$")]
@@ -103,6 +104,7 @@ def receive(event: CompletionEvent):
             return {"status":"DUPLICATE","eventId":event.id,"reviewStatus":seen["review_status"]}
         raise HTTPException(409,"동일 이벤트 ID 또는 MES 작업지시에 다른 완료 실적이 존재합니다. 대사 필요")
 
-def list_completions():
+def list_completions(user: dict):
     with get_conn() as conn:
+        require_current_roles(conn, user, "관리자", "생산담당")
         return rows_to_list(run(conn,"SELECT * FROM mes_completion_inbox ORDER BY received_at DESC,event_id DESC LIMIT 100"))

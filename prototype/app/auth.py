@@ -223,3 +223,15 @@ def require_roles(*allowed_roles):
             raise HTTPException(403, f"권한이 없습니다 (필요 역할: {', '.join(allowed_roles)})")
         return user
     return _dep
+
+
+
+def require_current_roles(conn, user: dict, *allowed_roles):
+    """For reconciliation, intersect JWT claims with current enabled-account DB roles."""
+    principal = one(run(conn, "SELECT is_active FROM app_user WHERE user_id=?", (user["user_id"],)))
+    if not principal or not principal["is_active"]:
+        raise HTTPException(403, "현재 활성 계정만 대사 작업을 수행할 수 있습니다")
+    roles = set(user.get("roles", [])) & set(get_user_roles(conn, user["user_id"]))
+    if not roles.intersection(allowed_roles):
+        raise HTTPException(403, "현재 대사 역할 권한이 없습니다")
+    return roles
