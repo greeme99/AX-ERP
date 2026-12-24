@@ -5,13 +5,16 @@
 교체하면 되고, 내부 처리 로직(재고 반영 등)은 그대로 재사용 가능하도록 설계했다.
 """
 import json
+import os
+import hmac
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from .database import get_conn, run, one, rows_to_list, insert_returning
 from .helpers import adjust_inventory, require
 from .lot_tracking import create_lot, consume_lots_fifo
-from .auth import current_user
+from .auth import current_user, require_roles
+from .mes_completion import CompletionEvent, receive, list_completions
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
@@ -54,10 +57,32 @@ def list_events(user: dict = Depends(current_user)):
     return rows
 
 
+def require_completion_key(x_api_key: str = Header(None)):
+    # Dedicated rotated service secret; seeded demo keys are never accepted by this endpoint.
+    expected = os.environ.get("ERP_MES_COMPLETION_KEY", "").strip()
+    if len(expected) < 32 or not x_api_key or not hmac.compare_digest(expected.encode(), x_api_key.encode()):
+        raise HTTPException(401, "유효한 MES 완료실적 서비스 키가 필요합니다")
+    return True
+
+
+@router.post("/mes/work-order-completed")
+def mes_work_order_completed(body: CompletionEvent, _auth: bool = Depends(require_completion_key)):
+    return receive(body)
+
+
+@router.get("/mes/completions")
+def mes_completions(user: dict = Depends(require_roles("관리자", "생산담당"))):
+    return list_completions()
+
+
 @router.post("/mes/production-result")
 def mes_production_result(body: dict = Body(...), _auth: bool = Depends(require_api_key("MES"))):
     """MES가 작업지시 실적을 ERP로 전송한다고 가정한 Webhook.
     payload: {work_order_id, qty_good, qty_defect(선택), warehouse_id}"""
+    # This legacy mock posts inventory without a source event identity or mapping.
+    # Never accept real MES traffic here; enable explicitly for disposable demo fixtures.
+    if os.environ.get("ERP_ENABLE_LEGACY_MES_MOCK") != "true":
+        raise HTTPException(410, "레거시 Mock 비활성. /mes/work-order-completed 수신 계약을 사용하세요")
     require(body, "work_order_id", "qty_good", "warehouse_id")
     conn = get_conn()
     wo = one(run(conn, "SELECT * FROM work_order WHERE work_order_id=?", (body["work_order_id"],)))

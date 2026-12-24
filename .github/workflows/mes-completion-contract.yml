@@ -1,0 +1,39 @@
+name: ERP MES completion contract
+on:
+  pull_request:
+    paths:
+      - 'prototype/app/**'
+      - 'prototype/migrations/**'
+      - 'prototype/tests/**'
+      - 'prototype/frontend/**'
+      - 'prototype/scripts/test_mes_completion_browser.cjs'
+      - 'prototype/requirements*.txt'
+      - '.github/workflows/mes-completion-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: prototype
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: prototype/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m compileall -q app migrations
+      - run: pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: prototype/frontend/package-lock.json
+      - run: npm ci
+        working-directory: prototype/frontend
+      - run: npm run build
+        working-directory: prototype/frontend
