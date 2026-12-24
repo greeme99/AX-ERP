@@ -61,11 +61,13 @@ def _jwt_verify(token: str) -> dict:
         return None
     header_b64, payload_b64, signature_b64 = parts
     expected_sig = hmac.new(JWT_SECRET.encode(), f"{header_b64}.{payload_b64}".encode(), hashlib.sha256).digest()
+    # Compare the canonical unpadded base64url representation in constant time.
+    # Decoding first would accept alternate spellings of the unused trailing bits.
     try:
-        actual_sig = _b64url_decode(signature_b64)
-    except Exception:
+        actual_sig = signature_b64.encode("ascii")
+    except UnicodeEncodeError:
         return None
-    if not hmac.compare_digest(expected_sig, actual_sig):
+    if not hmac.compare_digest(_b64url_encode(expected_sig).encode("ascii"), actual_sig):
         return None
     try:
         return json.loads(_b64url_decode(payload_b64))
