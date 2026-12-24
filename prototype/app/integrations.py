@@ -14,6 +14,7 @@ from .database import get_conn, run, one, rows_to_list, insert_returning
 from .helpers import adjust_inventory, require
 from .lot_tracking import create_lot, consume_lots_fifo
 from .auth import current_user, require_roles
+from . import mes_review
 from .mes_completion import CompletionEvent, receive, list_completions
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
@@ -148,3 +149,7 @@ def wms_inventory_movement(body: dict = Body(...), _auth: bool = Depends(require
     conn.commit()
     conn.close()
     return {"status": "PROCESSED"}
+
+
+router.get("/mes/review")(mes_review.detail)
+router.post("/mes/review")(mes_review.decide)
