@@ -23,10 +23,13 @@ class Decision(BaseModel):
 
 
 def candidates(conn, p, event_id):
-    # The ERP has no reliable step sequence. Never infer the last of several WOs.
+    # ERP supplies routing_step code but not a reliable step sequence; compare exact codes.
+    # Sequence is recorded as MES provenance, not an invented ERP routing order.
     if review_status(conn, p) != "PENDING_RECONCILIATION" or not p.lotNo:
         return []
     if Decimal(p.goodQty) + Decimal(p.defectQty) != Decimal(p.plannedQty):
+        return []
+    if not p.finalOperationCode or p.finalOperationSequence is None:
         return []
     options = rows_to_list(run(conn, """
         SELECT o.prod_order_id, o.qty, m.material_id, w.work_order_id, w.routing_step,
@@ -37,8 +40,7 @@ def candidates(conn, p, event_id):
         JOIN warehouse h ON h.plant_id=f.plant_id AND h.warehouse_type='FG'
         JOIN work_order w ON w.prod_order_id=o.prod_order_id
         WHERE o.external_no=? AND o.status='IN_PROGRESS' AND w.status='OPEN'
-          AND m.material_type='FG' AND TRIM(w.routing_step)<>''
-          AND (SELECT COUNT(*) FROM work_order x WHERE x.prod_order_id=o.prod_order_id)=1
+          AND m.material_type='FG' AND TRIM(w.routing_step)=?
           AND NOT EXISTS (SELECT 1 FROM production_result r WHERE r.work_order_id=w.work_order_id)
           AND NOT EXISTS (SELECT 1 FROM lot WHERE lot_no=?)
           AND NOT EXISTS (
@@ -46,10 +48,29 @@ def candidates(conn, p, event_id):
               AND (a.work_order_id=w.work_order_id OR a.lot_no=?)
               AND a.state<>'REJECTED' AND a.revision=(
                   SELECT MAX(b.revision) FROM mes_review b WHERE b.event_id=a.event_id))
-        ORDER BY h.warehouse_id
-    """, (p.erpOrderNo, p.lotNo, event_id, p.lotNo)))
+        ORDER BY w.work_order_id,h.warehouse_id
+    """, (p.erpOrderNo, p.finalOperationCode, p.lotNo, event_id, p.lotNo)))
+    # Current reservations are based on append-only latest decisions, not mutable source IDs.
+    # An ERP order may have multiple explicit same-code WO allocations, but their planned
+    # quantity combined cannot exceed the order; reject when legacy results exist because
+    # ERP has no step-level output authority to distinguish intermediate vs final quantities.
+    reservations = rows_to_list(run(conn, """
+        SELECT a.mapping, i.payload_json FROM mes_review a
+        JOIN mes_completion_inbox i ON i.event_id=a.event_id
+        WHERE a.event_id<>? AND a.state<>'REJECTED' AND a.revision=(
+            SELECT MAX(b.revision) FROM mes_review b WHERE b.event_id=a.event_id)
+    """, (event_id,)))
+    capacity = {}
+    for row in reservations:
+        order_id = json.loads(row["mapping"])["prod_order_id"]
+        planned = CompletionEvent.model_validate_json(row["payload_json"]).data.plannedQty
+        capacity[order_id] = capacity.get(order_id, Decimal(0)) + Decimal(planned)
     return [dict(row, qty=str(row["qty"])) for row in options
-            if Decimal(str(row["qty"])) == Decimal(p.plannedQty)]
+            if Decimal(p.plannedQty) > 0
+            and capacity.get(row["prod_order_id"], Decimal(0)) + Decimal(p.plannedQty) <= Decimal(str(row["qty"]))
+            and not one(run(conn, """SELECT 1 FROM production_result r JOIN work_order w
+                   ON w.work_order_id=r.work_order_id WHERE w.prod_order_id=? LIMIT 1""",
+                   (row["prod_order_id"],)))]
 
 
 def context(conn, event_id):

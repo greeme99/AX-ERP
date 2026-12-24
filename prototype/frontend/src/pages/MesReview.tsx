@@ -10,6 +10,8 @@ type Mapping = { work_order_id: number, routing_step: string, plant: string, pla
 type Entry = { revision: number, state: Action, mapping: Mapping, actor: number, reason: string, recorded_at: string }
 type Detail = { options: Mapping[], history: Entry[], submit: boolean, decide: boolean }
 
+function mappingKey(m: Mapping) { return `${m.work_order_id}:${m.warehouse_id}` }
+
 function describe(m: Mapping) {
   return `WO #${m.work_order_id} · ${m.routing_step} · ${m.plant} #${m.plant_id} · ${m.warehouse} #${m.warehouse_id}`
 }
@@ -45,14 +47,14 @@ function ReviewForm({ id, data, refresh }: { id: string, data: Detail, refresh: 
     setBusy(true)
     try {
       await apiPost(path, { event_id: id, revision: data.history.length, action, reason,
-        mapping: submit ? data.options.find(m => String(m.warehouse_id) === choice) : undefined })
+        mapping: submit ? data.options.find(m => mappingKey(m) === choice) : undefined })
       refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장 실패')
     } finally { setBusy(false) }
   }
   function button(a: Action) {
-    return <Button size="sm" disabled={busy || !reason.trim() || (submit && !choice)}
+    return <Button size="sm" disabled={busy || !reason.trim() || (submit && !data.options.some(m => mappingKey(m) === choice))}
       onClick={() => void save(a)}>{labels[a]}</Button>
   }
   return <div className="min-w-72 space-y-2 whitespace-normal break-words">
@@ -62,11 +64,11 @@ function ReviewForm({ id, data, refresh }: { id: string, data: Detail, refresh: 
     {!data.options.length && last?.state !== 'APPROVED' && <p>매핑 불가 · 오더, 공정, 수량, 공장, 창고, LOT 및 마감 확인</p>}
     {submit && !!data.options.length && <select aria-label="매핑 선택" value={choice} onChange={e => setChoice(e.target.value)}>
       <option value="">매핑 선택</option>
-      {data.options.map(m => <option key={m.warehouse_id} value={m.warehouse_id}>{describe(m)}</option>)}
+      {data.options.map(m => <option key={mappingKey(m)} value={mappingKey(m)}>{describe(m)}</option>)}
     </select>}
     {(decide || (submit && !!data.options.length)) && <>
       <input className="border p-2" aria-label="검토 사유" placeholder="검토 사유" maxLength={200} value={reason} onChange={e => setReason(e.target.value)} />
-      {submit ? button('SUBMITTED') : <>{!!data.options.length && button('APPROVED')} {button('REJECTED')}</>}
+      {submit ? button('SUBMITTED') : <>{last && data.options.some(m => mappingKey(m) === mappingKey(last.mapping)) && button('APPROVED')} {button('REJECTED')}</>}
     </>}
     {error && <p role="alert">{error}</p>}
   </div>
