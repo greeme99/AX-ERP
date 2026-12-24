@@ -25,6 +25,8 @@ interface MesCompletion {
 
 const REVIEW_LABEL: Record<string, string> = {
   PENDING_RECONCILIATION: '대사 대기',
+  ROUTING_EVIDENCE_MISSING: '공정 증거 없음 · 대사 보류',
+  ROUTING_CODE_UNMAPPED: 'ERP 공정 코드 미매핑',
   ERP_ORDER_UNMAPPED: 'ERP 오더 미매핑',
   ITEM_UOM_MISMATCH: '품목·단위 불일치',
   OUTPUT_UNVERIFIED: '최종 공정 미확인',
@@ -94,7 +96,7 @@ export default function IntegrationsPage() {
             <Table>
               <TableHeader><TableRow>
                 <TableHead>ERP 오더</TableHead><TableHead>MES 작업지시</TableHead>
-                <TableHead>품목 / 단위</TableHead><TableHead>계획 / 양품 / 불량</TableHead>
+                <TableHead>품목 / 단위</TableHead><TableHead>MES 최종 공정 / 순서</TableHead><TableHead>계획 / 양품 / 불량</TableHead>
                 <TableHead>LOT</TableHead><TableHead>업무일</TableHead><TableHead>수신 시 대사 상태</TableHead>
                 <TableHead>수신시각</TableHead><TableHead>대사 이력 / 처리</TableHead>
               </TableRow></TableHeader>
@@ -104,6 +106,7 @@ export default function IntegrationsPage() {
                   <TableCell>{row.erp_order_no}</TableCell>
                   <TableCell>{shown(data.workOrderNo)}</TableCell>
                   <TableCell>{shown(data.itemCode)} / {shown(data.unit)}</TableCell>
+                  <TableCell>{typeof data.finalOperationCode === 'string' && typeof data.finalOperationSequence === 'number' ? data.finalOperationCode + ' / ' + data.finalOperationSequence : '공정 증거 없음'}</TableCell>
                   <TableCell>{shown(data.plannedQty)} / {shown(data.goodQty)} / {shown(data.defectQty)}</TableCell>
                   <TableCell>{shown(data.lotNo)}</TableCell>
                   <TableCell>{shown(data.businessDate)}</TableCell>

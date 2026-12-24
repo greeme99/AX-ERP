@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, Field, field_validator, model_validator
 from .database import get_conn, one, run, rows_to_list
 
 Nonempty = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=200)]
@@ -22,6 +22,14 @@ class Output(BaseModel):
     goodQty: Quantity
     defectQty: Quantity
     finalOperationStatus: Literal["COMPLETED", "SKIPPED", "MISSING"]
+    finalOperationCode: Nonempty | None = None
+    finalOperationSequence: int | None = Field(default=None, strict=True, ge=1)
+
+    @model_validator(mode='after')
+    def evidence_pair(self):
+        if (self.finalOperationCode is None) != (self.finalOperationSequence is None):
+            raise ValueError('finalOperationCode and finalOperationSequence must be provided together')
+        return self
     completedAt: Nonempty
     businessDate: Nonempty
 
@@ -60,7 +68,7 @@ def review_status(conn, p):
         return "OUTPUT_UNVERIFIED"
     if one(run(conn, "SELECT close_id FROM production_close WHERE period=?", (p.businessDate[:7],))):
         return "PERIOD_CLOSED"
-    po=one(run(conn, """SELECT p.qty, p.status, m.code, m.uom FROM production_order p
+    po=one(run(conn, """SELECT p.prod_order_id, p.qty, p.status, m.code, m.uom FROM production_order p
         JOIN material m ON m.material_id=p.material_id WHERE p.external_no=?""", (p.erpOrderNo,)))
     if not po:
         return "ERP_ORDER_UNMAPPED"
@@ -70,12 +78,17 @@ def review_status(conn, p):
         return "ERP_ORDER_CLOSED"
     if Decimal(p.goodQty) > Decimal(str(po["qty"])):
         return "QUANTITY_REVIEW"
+    if p.finalOperationCode is None:
+        return "ROUTING_EVIDENCE_MISSING"
+    if not one(run(conn, "SELECT 1 AS matched FROM work_order WHERE prod_order_id=? AND TRIM(routing_step)=? LIMIT 1",
+                   (po["prod_order_id"], p.finalOperationCode))):
+        return "ROUTING_CODE_UNMAPPED"
     # ERP WO/plant/warehouse/lot authority and partial allocations need explicit reconciliation.
     return "PENDING_RECONCILIATION"
 
 def receive(event: CompletionEvent):
     p=event.data
-    canonical=json.dumps(event.model_dump(), ensure_ascii=False, sort_keys=True, separators=(",",":"))
+    canonical=json.dumps(event.model_dump(exclude_unset=True), ensure_ascii=False, sort_keys=True, separators=(",",":"))
     with get_conn() as conn:
         status=review_status(conn,p)
         inserted=one(run(conn, """INSERT INTO mes_completion_inbox

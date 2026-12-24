@@ -19,7 +19,7 @@ def event(order="P9-UNKNOWN", **changes):
                 "workOrderId":str(uuid4()),"workOrderNo":"MES-P9",
                 "erpOrderNo":order,"itemCode":"FG-1001","unit":"EA","lotNo":"LOT-P9",
                 "plannedQty":"10","goodQty":"7","defectQty":"1",
-                "finalOperationStatus":"COMPLETED","completedAt":now,
+                "finalOperationStatus":"COMPLETED","finalOperationCode":"ASSEMBLY","finalOperationSequence":2,"completedAt":now,
                 "businessDate":date.today().isoformat(),**changes}}
 
 def count(table):
@@ -36,7 +36,7 @@ def test_completed_output_is_durably_staged_and_idempotent(client, tokens, plant
     r=client.post(PATH,json=e,headers=KEY)
     assert r.status_code==200,r.text
     assert r.json()["status"]=="RECEIVED"
-    assert r.json()["reviewStatus"]=="PENDING_RECONCILIATION"
+    assert r.json()["reviewStatus"]=="ROUTING_CODE_UNMAPPED"
     assert client.post(PATH,json=e,headers=KEY).json()["status"]=="DUPLICATE"
     e["data"]["goodQty"]="8"
     assert client.post(PATH,json=e,headers=KEY).status_code==409
@@ -145,7 +145,7 @@ def test_review_invalid_output(review_case, client, changes):
 @pytest.mark.parametrize("sql", [
     "UPDATE work_order SET status='CLOSED' WHERE prod_order_id=?",
     "UPDATE production_order SET status='COMPLETED' WHERE prod_order_id=?",
-    "INSERT INTO work_order(prod_order_id) VALUES (?)",
+    "UPDATE work_order SET routing_step='MISMATCH' WHERE prod_order_id=?",
     "UPDATE material SET plant_id=NULL WHERE material_id=(SELECT material_id FROM production_order WHERE prod_order_id=?)",
     "INSERT INTO lot(lot_no,material_id,warehouse_id,source_type) SELECT external_no,material_id,1,'TEST' FROM production_order WHERE prod_order_id=?",
 ])
@@ -193,3 +193,78 @@ def test_second_event_cannot_claim_reserved_work_order(review_case, client):
     duplicate = event(e["data"]["erpOrderNo"], itemCode=e["data"]["itemCode"], goodQty="9", lotNo=str(uuid4()))
     assert client.post(PATH, json=duplicate, headers=KEY).status_code == 200
     assert post(event_id=duplicate["id"]) == 409
+
+
+def test_p11_legacy_receipt_is_preserved_and_cannot_be_submitted(review_case, client, tokens):
+    """A pre-P11 receipt's canonical JSON must be byte-identical on retry."""
+    import json
+    e, _, _, _ = review_case
+    legacy = event(e["data"]["erpOrderNo"], itemCode=e["data"]["itemCode"],
+                   lotNo=str(uuid4()), goodQty="9")
+    del legacy["data"]["finalOperationCode"], legacy["data"]["finalOperationSequence"]
+    canonical = json.dumps(legacy, ensure_ascii=False, sort_keys=True, separators=(",",":"))
+    with get_conn() as conn:
+        run(conn, """INSERT INTO mes_completion_inbox(event_id,mes_work_order_id,erp_order_no,payload_json,review_status)
+            VALUES (?,?,?,?,?)""", (legacy["id"],legacy["data"]["workOrderId"],legacy["data"]["erpOrderNo"],
+                                  canonical,"PENDING_RECONCILIATION"))
+        conn.commit()
+    r = client.post(PATH,json=legacy,headers=KEY)
+    assert r.status_code == 200 and r.json()["status"] == "DUPLICATE"
+    assert client.get(REVIEW,params={"event_id":legacy["id"]},headers=tokens["production"]).json()["options"] == []
+    with get_conn() as conn:
+        assert one(run(conn,"SELECT payload_json FROM mes_completion_inbox WHERE event_id=?",(legacy["id"],)))["payload_json"] == canonical
+    fresh = {**legacy, "id":str(uuid4()), "data":{**legacy["data"], "workOrderId":str(uuid4())}}
+    assert client.post(PATH,json=fresh,headers=KEY).json()["reviewStatus"] == "ROUTING_EVIDENCE_MISSING"
+
+
+@pytest.mark.parametrize("changes",[
+    {"finalOperationCode":None}, {"finalOperationSequence":None},
+    {"finalOperationSequence":0}, {"finalOperationSequence":-1},
+    {"finalOperationSequence":True}, {"finalOperationSequence":"2"},
+])
+def test_p11_invalid_evidence_pair_rejected(client, changes):
+    assert client.post(PATH,json=event(**changes),headers=KEY).status_code == 422
+
+
+def test_p11_multi_work_orders_exact_code_and_total_capacity(review_case, client, tokens):
+    e, _, _, body = review_case
+    po = body["mapping"]["prod_order_id"]
+    with get_conn() as conn:
+        run(conn,"INSERT INTO work_order(prod_order_id,routing_step) VALUES (?,?)",(po,"PACK"))
+        run(conn,"INSERT INTO work_order(prod_order_id,routing_step) VALUES (?,?)",(po,"ASSEMBLY"))
+        run(conn,"INSERT INTO work_order(prod_order_id,routing_step) VALUES (?,?)",(po,"ASSEMBLY"))
+        conn.commit()
+
+    def receive(qty, code="ASSEMBLY", good=None):
+        item=event(e["data"]["erpOrderNo"],itemCode=e["data"]["itemCode"],lotNo=str(uuid4()),
+                   plannedQty=str(qty),goodQty=str(qty-1 if good is None else good),
+                   finalOperationCode=code)
+        assert client.post(PATH,json=item,headers=KEY).status_code==200
+        return item
+    def options(item):
+        return client.get(REVIEW,params={"event_id":item["id"]},headers=tokens["production"]).json()["options"]
+    def submit(item, candidate):
+        return client.post(REVIEW,headers=tokens["production"],json=dict(
+            event_id=item["id"],action="SUBMITTED",reason="현장 확인",revision=0,mapping=candidate))
+    first=receive(6)
+    opts=options(first)
+    assert len({x["work_order_id"] for x in opts})==3
+    assert {x["routing_step"] for x in opts}=={"ASSEMBLY"}
+    assert submit(first,opts[0]).status_code==200
+    second=receive(4)
+    opts2=options(second)
+    assert len({x["work_order_id"] for x in opts2})==2
+    assert submit(second,opts2[0]).status_code==200
+    third=receive(1)
+    assert options(third)==[]
+    assert submit(third,opts2[-1]).status_code==409
+    assert options(receive(1,code="WRONG"))==[]
+    # Actual shortage within the allocation is not valid final output.
+    assert options(receive(4,good=1))==[]
+    assert client.post(REVIEW,headers=tokens["admin"],json=dict(
+        event_id=first["id"],action="REJECTED",reason="대사 보류",revision=1)).status_code==200
+    assert options(third)
+    assert submit(third,options(third)[0]).status_code==200
+    # Successful review remains non-posting, including multi-WO orders.
+    with get_conn() as conn:
+        assert one(run(conn,"SELECT COUNT(*) n FROM production_result r JOIN work_order w ON w.work_order_id=r.work_order_id WHERE w.prod_order_id=?",(po,)))["n"]==0
