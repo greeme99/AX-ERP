@@ -59,7 +59,8 @@ def test_mes_wrong_key_401(client):
     assert r.status_code == 401
 
 
-def test_mes_correct_key_accepted(client, tokens, plant_id, warehouse_id):
+def test_mes_correct_key_accepted(client, tokens, plant_id, warehouse_id, monkeypatch):
+    monkeypatch.setenv('ERP_ENABLE_LEGACY_MES_MOCK','true')
     production = tokens["production"]
     po = client.post(
         "/api/production-orders",
