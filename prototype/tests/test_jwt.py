@@ -38,7 +38,9 @@ def test_payload_claims(tokens):
 def test_tampered_signature_rejected(client, tokens):
     token = tokens["admin"]["Authorization"].split(" ", 1)[1]
     header_b64, payload_b64, sig_b64 = token.split(".")
-    bad_sig = sig_b64[:-1] + ("A" if sig_b64[-1] != "A" else "B")
+    # Changing only the last base64url character can alter unused padding bits
+    # without changing the decoded signature bytes. Mutate a significant byte.
+    bad_sig = ("A" if sig_b64[0] != "A" else "B") + sig_b64[1:]
     bad_token = f"{header_b64}.{payload_b64}.{bad_sig}"
     r = client.get("/api/materials", headers={"Authorization": f"Bearer {bad_token}"})
     assert r.status_code == 401

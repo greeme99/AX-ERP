@@ -18,7 +18,7 @@ with get_conn() as conn:
     material = insert_returning(conn,
         "INSERT INTO material(code,name,plant_id) VALUES ('ERP-P7-ITEM','Synthetic',1)", (), "material_id")
     for order, steps in {
-        "P9-OUTPUT":["B"], "P10-UI":["ASSEMBLY"], "P11-PARTIAL":["A","B","B"],
+        "P9-OUTPUT":["ASSEMBLY","B"], "P10-UI":["ASSEMBLY","ASSEMBLY"], "P11-PARTIAL":["A","B","B"],
         "P11-UI":["PACK","ASSEMBLY","ASSEMBLY"], "P11-RACE":["B","B"],
     }.items():
         oid = insert_returning(conn,
@@ -28,7 +28,7 @@ with get_conn() as conn:
             run(conn,"INSERT INTO work_order(prod_order_id,routing_step) VALUES (?,?)",(oid,step))
     conn.commit()
 
-for order, planned, good in (("P10-UI","10","9"),("P11-UI","6","5")):
+for order, planned, good, code in (("P9-OUTPUT","10","7","B"),("P10-UI","10","9","ASSEMBLY"),("P11-UI","6","5","ASSEMBLY")):
     response=httpx.post(trust_env=False,url="http://127.0.0.1:58000"+PATH,
-        json=event(order,itemCode="ERP-P7-ITEM",lotNo=order+"-LOT",plannedQty=planned,goodQty=good),headers=KEY)
+        json=event(order,itemCode="ERP-P7-ITEM",lotNo=order+"-LOT",plannedQty=planned,goodQty=good,finalOperationCode=code,finalOperationSequence=2),headers=KEY)
     assert response.status_code==200,response.text
