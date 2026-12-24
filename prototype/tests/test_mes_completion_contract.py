@@ -81,3 +81,115 @@ def test_legacy_mock_requires_explicit_opt_in(client, monkeypatch):
     monkeypatch.delenv("ERP_ENABLE_LEGACY_MES_MOCK",raising=False)
     r=client.post("/api/integrations/mes/production-result",json={"work_order_id":1,"qty_good":1,"warehouse_id":1},headers={"X-API-Key":"mes-demo-key-please-rotate"})
     assert r.status_code==410
+
+
+REVIEW = "/api/integrations/mes/review"
+
+
+@pytest.fixture
+def review_case(client, tokens, plant_id):
+    from app.database import insert_returning
+    no = str(uuid4())
+    with get_conn() as c:
+        mid = insert_returning(c, "INSERT INTO material(code,name,plant_id) VALUES (?,?,?)",
+                               (no, "P10", plant_id), "material_id")
+        oid = insert_returning(c, """INSERT INTO production_order(external_no,material_id,plant_id,qty,status)
+            VALUES (?,?,?,10,'IN_PROGRESS')""", (no, mid, plant_id), "prod_order_id")
+        run(c, "INSERT INTO work_order(prod_order_id) VALUES (?)", (oid,))
+        c.commit()
+    e = event(no, itemCode=no, lotNo=no, goodQty="9")
+    assert client.post(PATH, json=e, headers=KEY).status_code == 200
+
+    def read():
+        return client.get(REVIEW, params={"event_id": e["id"]}, headers=tokens["production"]).json()
+
+    body = dict(event_id=e["id"], action="SUBMITTED", reason="현장 확인", revision=0, mapping=read()["options"][0])
+
+    def post(role="production", **changes):
+        return client.post(REVIEW, json={**body, **changes}, headers=tokens[role]).status_code
+
+    return e, read, post, body
+
+
+def test_review_lifecycle(review_case, client, tokens):
+    e, read, post, body = review_case
+    tables = ("production_result", "inventory_transaction", "lot")
+    before = list(map(count, tables))
+    assert post("sales") == 403
+    assert post(reason="  ") == 422
+    assert post(mapping={**body["mapping"], "warehouse_id": -1}) == 409
+    assert post() == 200
+    assert post() == 409
+    assert post(action="APPROVED", revision=1, mapping=None) == 403
+    assert post("admin", action="REJECTED", revision=1, mapping=None) == 200
+    assert post(revision=2, reason="재확인") == 200
+    assert post("admin", action="APPROVED", revision=1, mapping=None) == 409
+    assert post("admin", action="APPROVED", revision=3, mapping=None) == 200
+    assert post("admin", action="APPROVED", revision=3, mapping=None) == 409
+    assert [x["state"] for x in read()["history"]] == ["SUBMITTED","REJECTED","SUBMITTED","APPROVED"]
+    assert client.post(PATH, json=e, headers=KEY).json()["status"] == "DUPLICATE"
+    assert before == list(map(count, tables))
+
+
+@pytest.mark.parametrize("changes", [
+    {"goodQty":"7"}, {"goodQty":"10"}, {"plannedQty":"11","goodQty":"10"},
+    {"unit":"KG"}, {"itemCode":"INVALID"}, {"lotNo":None}, {"finalOperationStatus":"SKIPPED"},
+])
+def test_review_invalid_output(review_case, client, changes):
+    e, read, post, body = review_case
+    other = event(e["data"]["erpOrderNo"], **{"itemCode":e["data"]["itemCode"], "goodQty":"9", **changes})
+    assert client.post(PATH, json=other, headers=KEY).status_code == 200
+    assert post(event_id=other["id"]) == 409
+
+
+@pytest.mark.parametrize("sql", [
+    "UPDATE work_order SET status='CLOSED' WHERE prod_order_id=?",
+    "UPDATE production_order SET status='COMPLETED' WHERE prod_order_id=?",
+    "INSERT INTO work_order(prod_order_id) VALUES (?)",
+    "UPDATE material SET plant_id=NULL WHERE material_id=(SELECT material_id FROM production_order WHERE prod_order_id=?)",
+    "INSERT INTO lot(lot_no,material_id,warehouse_id,source_type) SELECT external_no,material_id,1,'TEST' FROM production_order WHERE prod_order_id=?",
+])
+def test_approval_rechecks_erp(review_case, sql):
+    e, read, post, body = review_case
+    assert post() == 200
+    with get_conn() as c:
+        run(c, sql, (body["mapping"]["prod_order_id"],))
+        c.commit()
+    assert post("admin", action="APPROVED", revision=1, mapping=None) == 409
+    assert post("admin", action="REJECTED", revision=1, mapping=None) == 200
+
+
+def test_reviewer_cannot_decide_own_submission(review_case):
+    from app.mes_review import Decision, decide
+    from fastapi import HTTPException
+    e, read, post, body = review_case
+    assert post() == 200
+    actor = read()["history"][0]["actor"]
+    for action in ("APPROVED", "REJECTED"):
+        with pytest.raises(HTTPException) as exc:
+            decide(Decision(event_id=e["id"], action=action, revision=1, reason="겸임"),
+                   {"user_id": actor, "roles": ["생산담당", "관리자"]})
+        assert exc.value.status_code == 403
+    assert len(read()["history"]) == 1
+
+
+def test_period_closed_after_submission(review_case):
+    e, read, post, body = review_case
+    assert post() == 200
+    day = e["data"]["businessDate"]
+    with get_conn() as c:
+        run(c, "INSERT INTO production_close(period,closed_date) VALUES (?,?)", (day[:7], day))
+        c.commit()
+        try:
+            assert post("admin", action="APPROVED", revision=1, mapping=None) == 409
+        finally:
+            run(c, "DELETE FROM production_close WHERE period=?", (day[:7],))
+            c.commit()
+
+
+def test_second_event_cannot_claim_reserved_work_order(review_case, client):
+    e, read, post, body = review_case
+    assert post() == 200
+    duplicate = event(e["data"]["erpOrderNo"], itemCode=e["data"]["itemCode"], goodQty="9", lotNo=str(uuid4()))
+    assert client.post(PATH, json=duplicate, headers=KEY).status_code == 200
+    assert post(event_id=duplicate["id"]) == 409
