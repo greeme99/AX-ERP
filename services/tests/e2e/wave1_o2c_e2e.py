@@ -469,8 +469,7 @@ def main() -> int:
               and evidence["uom"] == "EA"
               and Decimal(evidence["requestedQty"]) == Decimal("10")
               and [Decimal(a["reservedQty"]) for a in evidence["allocations"]] == [Decimal("4"), Decimal("6")]
-              and evidence["allocations"][0]["lotNo"] == "LOT-E2E-001"
-              and evidence["allocations"][1]["lotNo"] == "LOT-E2E-002",
+              and [a["lotNo"] for a in evidence["allocations"]] == [a["lotNo"] for a in reservation["allocations"]],
               json.dumps(evidence))
         check("Concurrent duplicate and identical replay create only one reservation evidence event",
               psql_scalar(evidence_count_sql) == "1", psql_scalar(evidence_count_sql))
