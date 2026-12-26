@@ -17,6 +17,7 @@ pub mod event_types {
     pub const SALES_ORDER_CONFIRMED: &str = "erp.sales-order.confirmed";
     pub const SALES_ORDER_CANCELLED: &str = "erp.sales-order.cancelled";
     pub const SHIPMENT_INSTRUCTION_ISSUED: &str = "com.ax.erp.shipment-instruction.issued.v1";
+    pub const SHIPMENT_INSTRUCTION_ISSUED_LEGACY: &str = "erp.shipment-instruction.issued";
     pub const SHIPMENT_LOT_RESERVATION_CREATED: &str = "com.ax.erp.shipment-lot-reservation.created.v1";
     pub const INVOICE_ISSUED: &str = "erp.invoice.issued";
     pub const PURCHASE_ORDER_APPROVED: &str = "erp.purchase-order.approved";
