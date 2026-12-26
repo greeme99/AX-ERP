@@ -16,3 +16,4 @@ dist/
 prototype/frontend/dist/
 *.tsbuildinfo
 *.log
+services/target/
