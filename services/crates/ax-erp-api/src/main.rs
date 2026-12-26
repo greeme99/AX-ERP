@@ -1,3 +1,4 @@
+mod costing;
 mod dashboard;
 mod engineering_scm;
 mod enterprise;
@@ -134,6 +135,7 @@ async fn main() {
         .merge(engineering_scm::routes())
         .merge(enterprise::routes())
         .merge(platform_ext::routes())
+        .merge(costing::routes())
         .merge(dashboard::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 

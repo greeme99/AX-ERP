@@ -1,3 +1,4 @@
+pub mod costing;
 pub mod dashboard;
 pub mod engineering_scm;
 pub mod enterprise;
