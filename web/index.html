@@ -14,7 +14,8 @@
       </div>
       <div class="conn">
         <input id="apiBase" type="url" value="http://127.0.0.1:4020" aria-label="ERP API URL" />
-        <input id="jwtToken" type="password" placeholder="Keycloak Bearer JWT" aria-label="Bearer JWT" />
+        <input id="jwtToken" type="password" placeholder="Keycloak Bearer JWT (또는 SSO)" aria-label="Bearer JWT" />
+        <button id="ssoBtn" type="button">SSO 로그인</button>
         <button id="saveBtn" type="button">연결 / 새로고침</button>
         <span id="statusDot" class="dot" title="API 상태"></span>
       </div>

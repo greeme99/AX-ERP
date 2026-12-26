@@ -1,5 +1,6 @@
 pub mod dashboard;
 pub mod engineering_scm;
+pub mod enterprise;
 pub mod finance;
 pub mod inventory;
 pub mod procurement;

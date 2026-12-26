@@ -6,8 +6,65 @@
   const statusDot = $("statusDot");
   const errorBanner = $("errorBanner");
 
+  const KC_ISSUER = "http://127.0.0.1:8081/realms/ax-enterprise";
+  const KC_CLIENT_ID = "ax-platform-web";
+
   apiBaseInput.value = sessionStorage.getItem("ax_erp_api_base") || apiBaseInput.value;
   jwtInput.value = sessionStorage.getItem("ax_erp_jwt") || "";
+
+  function b64url(bytes) {
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function startSsoLogin() {
+    const verifierBytes = crypto.getRandomValues(new Uint8Array(32));
+    const verifier = b64url(verifierBytes);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+    const challenge = b64url(new Uint8Array(hash));
+    sessionStorage.setItem("ax_erp_pkce_verifier", verifier);
+    const redirectUri = `${window.location.origin}${window.location.pathname}`;
+    const params = new URLSearchParams({
+      client_id: KC_CLIENT_ID,
+      response_type: "code",
+      scope: "openid",
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+    });
+    window.location.href = `${KC_ISSUER}/protocol/openid-connect/auth?${params}`;
+  }
+
+  async function handleSsoCallback() {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const verifier = sessionStorage.getItem("ax_erp_pkce_verifier");
+    if (!code || !verifier) return;
+    try {
+      const redirectUri = `${window.location.origin}${window.location.pathname}`;
+      const body = new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: KC_CLIENT_ID,
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      });
+      const res = await fetch(`${KC_ISSUER}/protocol/openid-connect/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      });
+      if (!res.ok) throw new Error(`Token exchange HTTP ${res.status}`);
+      const tok = await res.json();
+      if (tok.access_token) {
+        sessionStorage.setItem("ax_erp_jwt", tok.access_token);
+        jwtInput.value = tok.access_token;
+      }
+      sessionStorage.removeItem("ax_erp_pkce_verifier");
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } catch (e) {
+      showError(`SSO 토큰 교환 실패: ${e.message}`);
+    }
+  }
 
   function showError(msg) {
     if (!msg) {
@@ -172,6 +229,7 @@
     });
   });
 
+  $("ssoBtn").addEventListener("click", startSsoLogin);
   $("saveBtn").addEventListener("click", refreshAll);
 
   $("askForm").addEventListener("submit", async (e) => {
@@ -192,5 +250,5 @@
     }
   });
 
-  refreshAll();
+  handleSsoCallback().then(refreshAll);
 })();
