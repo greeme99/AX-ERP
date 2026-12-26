@@ -439,14 +439,14 @@ async fn if_monitor_inbox(State(state): State<AppState>) -> Result<Json<Value>, 
         .fetch_one(&state.pool)
         .await?;
     let rows: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT event_id, type, received_at FROM erp.inbox_events ORDER BY received_at DESC LIMIT 50",
+        "SELECT event_id, type, processed_at FROM erp.inbox_events ORDER BY processed_at DESC LIMIT 50",
     )
     .fetch_all(&state.pool)
     .await?;
     let items: Vec<Value> = rows
         .into_iter()
-        .map(|(event_id, event_type, received_at)| {
-            json!({ "eventId": event_id, "type": event_type, "receivedAt": received_at })
+        .map(|(event_id, event_type, processed_at)| {
+            json!({ "eventId": event_id, "type": event_type, "processedAt": processed_at })
         })
         .collect();
     Ok(Json(json!({ "total": total, "items": items })))
