@@ -13,7 +13,7 @@
    KEYCLOAK_ISSUER="http://127.0.0.1:8081/realms/ax-enterprise" \
    KEYCLOAK_AUDIENCE="ax-erp-api" \
    INTERNAL_EVENT_SECRET="<shared-secret>" \
-   WMS_SHIPMENT_INSTRUCTION_URL="http://127.0.0.1:4030/internal/events/erp-shipment-instruction" \
+   WMS_SHIPMENT_INSTRUCTION_URL="http://127.0.0.1:4030/api/v1/internal/events/erp-shipment-instruction-issued" \
    cargo run --release --bin ax-erp-api
    ```
 2. Smoke 테스트 실행:

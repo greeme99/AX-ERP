@@ -40,7 +40,7 @@ async fn main() {
     loop {
         let rows: Vec<OutboxRow> = match sqlx::query_as(
             r#"
-            SELECT id, type, source, time, payload
+            SELECT id, type, source, time::timestamptz AS time, payload
             FROM erp.outbox
             WHERE published_at IS NULL AND archived_at IS NULL
             ORDER BY created_at ASC
