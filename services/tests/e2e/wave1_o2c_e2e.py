@@ -6,6 +6,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 import os
 import ssl
+import socket
 import subprocess
 import sys
 import tempfile
@@ -94,7 +95,13 @@ def start_mock_servers(jwks_doc: dict):
 
 
 
-def start_mtls_mes_server(temp_dir: str):
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def start_mtls_mes_server(temp_dir: str, real_mes_api_dir: str | None = None, real_mes_database_url: str | None = None):
     """Create an ephemeral synthetic CA and SPIFFE client identity; never persist credentials."""
     ca_key = os.path.join(temp_dir, "ca.key")
     ca_cert = os.path.join(temp_dir, "ca.pem")
@@ -126,6 +133,49 @@ def start_mtls_mes_server(temp_dir: str):
     openssl("x509", "-req", "-in", client_csr, "-CA", ca_cert, "-CAkey", ca_key,
             "-CAcreateserial", "-out", client_cert, "-days", "1", "-extfile", client_ext)
     Path(identity_file).write_bytes(Path(client_cert).read_bytes() + Path(client_key).read_bytes())
+
+    if real_mes_api_dir:
+        if not real_mes_database_url:
+            raise RuntimeError("P66 actual MES mode requires a synthetic MES PostgreSQL URL")
+        database_name = real_mes_database_url.split("?", 1)[0].rsplit("/", 1)[-1]
+        subprocess.run(["docker", "exec", PG_CONTAINER, "createdb", "-U", "erp_e2e", database_name],
+                       check=True, capture_output=True, text=True)
+        mes_env = os.environ.copy()
+        mes_env.update({
+            "DATABASE_URL": real_mes_database_url,
+            "PORT": str(_free_port()),
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_KEY_FILE": server_key,
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_CERT_FILE": server_cert,
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_CA_FILE": ca_cert,
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_EXPECTED_SPIFFE_URI": "spiffe://ax-erp/shipment-instruction",
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_BIND_HOST": "127.0.0.1",
+        })
+        subprocess.run(["npx", "prisma", "db", "push", "--schema", "prisma/schema.prisma", "--skip-generate"],
+                       cwd=real_mes_api_dir, env=mes_env, check=True, capture_output=True, text=True, timeout=120)
+        port = _free_port()
+        mes_env["ERP_SHIPMENT_INSTRUCTION_MTLS_PORT"] = str(port)
+        mes_proc = subprocess.Popen(["node", "dist/main.js"], cwd=real_mes_api_dir, env=mes_env,
+                                    stdout=open(os.path.join(temp_dir, "p66-mes.log"), "wb"),
+                                    stderr=subprocess.STDOUT)
+        context = ssl.create_default_context(cafile=ca_cert)
+        context.load_cert_chain(identity_file)
+        probe_url = f"https://localhost:{port}/internal/erp/shipment-lot-reservation-created"
+        probe = urllib.request.Request(probe_url, data=b"{", headers={"Content-Type": "application/json"}, method="POST")
+        deadline = time.time() + 45
+        while time.time() < deadline:
+            if mes_proc.poll() is not None:
+                raise RuntimeError("P66 actual MES Nest process exited before the mTLS listener became ready")
+            try:
+                with urllib.request.urlopen(probe, context=context, timeout=1):
+                    pass
+            except urllib.error.HTTPError as error:
+                if error.code == 400:
+                    return mes_proc, port, ca_cert, identity_file, []
+                raise
+            except Exception:
+                time.sleep(0.25)
+        mes_proc.terminate()
+        raise RuntimeError("P66 actual MES Nest mTLS listener did not become ready")
 
     received = []
 
