@@ -49,6 +49,10 @@ struct AppState {
     internal_event_secret: Option<String>,
     auth_required: bool,
     verifier: JwksVerifier,
+    copilot_mode: String,
+    gemini_api_key: Option<String>,
+    gemini_model: String,
+    http: reqwest::Client,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +103,13 @@ async fn main() {
         internal_event_secret: cfg.internal_event_secret,
         auth_required: cfg.auth_required,
         verifier,
+        copilot_mode: cfg.copilot_mode,
+        gemini_api_key: cfg.gemini_api_key,
+        gemini_model: cfg.gemini_model,
+        http: reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(12))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new()),
     };
 
     let protected_routes = Router::new()

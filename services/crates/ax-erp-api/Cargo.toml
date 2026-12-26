@@ -9,6 +9,7 @@ chrono.workspace = true
 erp-core = { path = "../erp-core" }
 erp-domain = { path = "../erp-domain" }
 erp-master-sync = { path = "../erp-master-sync" }
+reqwest.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true

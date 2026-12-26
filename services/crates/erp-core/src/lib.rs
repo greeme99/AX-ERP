@@ -44,6 +44,9 @@ pub struct AppConfig {
     pub keycloak_issuer: String,
     pub keycloak_jwks_url: Option<String>,
     pub keycloak_audience: Option<String>,
+    pub copilot_mode: String,
+    pub gemini_api_key: Option<String>,
+    pub gemini_model: String,
 }
 
 impl AppConfig {
@@ -96,6 +99,20 @@ impl AppConfig {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let copilot_mode = std::env::var("COPILOT_MODE")
+            .ok()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "rule-based-v1".to_string());
+        let gemini_api_key = std::env::var("GEMINI_API_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let gemini_model = std::env::var("GEMINI_MODEL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "gemini-2.5-flash".to_string());
         Ok(Self {
             database_url,
             port,
@@ -110,6 +127,9 @@ impl AppConfig {
             keycloak_issuer,
             keycloak_jwks_url,
             keycloak_audience,
+            copilot_mode,
+            gemini_api_key,
+            gemini_model,
         })
     }
 

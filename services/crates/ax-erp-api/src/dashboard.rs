@@ -375,6 +375,38 @@ async fn copilot_briefing(
     }))
 }
 
+async fn try_gemini_reply(state: &AppState, prompt: &str) -> Option<String> {
+    if state.copilot_mode != "gemini" {
+        return None;
+    }
+    let key = state.gemini_api_key.as_deref()?;
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+        state.gemini_model
+    );
+    let body = json!({
+        "contents": [{ "parts": [{ "text": prompt }] }]
+    });
+    let resp = state
+        .http
+        .post(url)
+        .header("x-goog-api-key", key)
+        .json(&body)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        tracing::warn!(status = %resp.status(), "Gemini API returned non-2xx; falling back to rule-based-v1");
+        return None;
+    }
+    let json_val: serde_json::Value = resp.json().await.ok()?;
+    json_val
+        .pointer("/candidates/0/content/parts/0/text")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 async fn copilot_ask(
     State(state): State<AppState>,
     Json(dto): Json<CopilotAskDto>,
@@ -384,7 +416,7 @@ async fn copilot_ask(
     let scm = load_scm(&state.pool).await?;
     let prod = load_production(&state.pool).await?;
 
-    let (answer, facts) = match intent {
+    let (rule_answer, facts) = match intent {
         "SALES" => (
             format!(
                 "누적 매출은 {}이며, 진행 중인 수주는 {}건입니다.",
@@ -436,8 +468,17 @@ async fn copilot_ask(
         ),
     };
 
+    let prompt = format!(
+        "당신은 AX-ERP AI Copilot입니다. 아래 실데이터 근거만 사용하여 한국어로 3문장 이내 간결하게 답하세요.\n질문: {}\n근거 데이터: {}",
+        dto.question, facts
+    );
+    let (mode, answer) = match try_gemini_reply(&state, &prompt).await {
+        Some(text) => (format!("gemini:{}", state.gemini_model), text),
+        None => ("rule-based-v1".to_string(), rule_answer),
+    };
+
     Ok(Json(CopilotAnswer {
-        mode: "rule-based-v1".to_string(),
+        mode,
         intent: intent.to_string(),
         answer,
         supporting_facts: facts,

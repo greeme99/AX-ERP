@@ -208,6 +208,9 @@ mod tests {
             keycloak_issuer: String::new(),
             keycloak_jwks_url: None,
             keycloak_audience: None,
+            copilot_mode: "rule-based-v1".to_string(),
+            gemini_api_key: None,
+            gemini_model: "gemini-2.5-flash".to_string(),
         };
 
         assert_eq!(
