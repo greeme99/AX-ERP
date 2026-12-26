@@ -135,6 +135,15 @@ def psql_scalar(sql: str) -> str:
     return subprocess.check_output(cmd, text=True).strip()
 
 
+def psql_exec(sql: str):
+    cmd = [
+        "docker", "exec", PG_CONTAINER,
+        "psql", "-v", "ON_ERROR_STOP=1", "-U", "erp_e2e", "-d", "axedp_e2e",
+        "-c", sql,
+    ]
+    subprocess.run(cmd, check=True, capture_output=True, text=True)
+
+
 def check(label: str, cond: bool, detail: str = ""):
     if not cond:
         raise AssertionError(f"FAIL: {label} ({detail})")
@@ -196,6 +205,7 @@ def main() -> int:
 
     api_proc = subprocess.Popen([api_bin], env=env)
     worker_proc = subprocess.Popen([worker_bin], env=env)
+    unconfigured_api_proc = None
     base_url = f"http://127.0.0.1:{API_PORT}"
     auth_headers = {"Authorization": f"Bearer {admin_jwt}"}
     viewer_headers = {"Authorization": f"Bearer {viewer_jwt}"}
@@ -203,6 +213,24 @@ def main() -> int:
 
     try:
         wait_for_health(base_url)
+
+        # An absent secret must fail closed on the internal WMS issue endpoint.
+        no_secret_env = env.copy()
+        no_secret_env.pop("INTERNAL_EVENT_SECRET", None)
+        no_secret_env["PORT"] = str(API_PORT + 1)
+        unconfigured_api_proc = subprocess.Popen([api_bin], env=no_secret_env)
+        no_secret_url = f"http://127.0.0.1:{API_PORT + 1}"
+        wait_for_health(no_secret_url)
+        no_secret_event = {
+            "id": str(uuid.uuid4()), "type": "wms.goods-issue.completed", "source": "urn:ax:wms",
+            "time": now.isoformat(),
+            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": str(uuid.uuid4()), "quantity": "1"},
+        }
+        code, _ = http_json("POST", f"{no_secret_url}/internal/events/wms-goods-issue", no_secret_event)
+        check("WMS goods issue rejects requests when internal secret is unconfigured (401)", code == 401, f"got {code}")
+        unconfigured_api_proc.terminate()
+        unconfigured_api_proc.wait(timeout=5)
+        unconfigured_api_proc = None
 
         # Auth & Security checks
         code, body = http_json("GET", f"{base_url}/health")
@@ -290,8 +318,30 @@ def main() -> int:
         )
         check("ShipmentInstructionLine persisted", len(si_line_id) == 36, f"got '{si_line_id}'")
 
-        reservation_request_id = str(uuid.uuid4())
         reservation_path = f"{base_url}/shipment-instruction-lines/{si_line_id}/lot-reservations"
+        # ERP source masters, not a caller-supplied header, must agree on base UOM and active company/warehouse.
+        psql_exec(f"UPDATE erp.item_references SET base_uom='KG' WHERE item_id='{item_id}'")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA",
+        }, auth_headers)
+        check("Reservation rejects shipment UOM that differs from ERP item base UOM", code == 409, f"got {code}")
+        psql_exec(f"UPDATE erp.item_references SET base_uom='EA' WHERE item_id='{item_id}'")
+
+        psql_exec(f"UPDATE erp.item_references SET status='INACTIVE' WHERE item_id='{item_id}'")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA",
+        }, auth_headers)
+        check("Reservation rejects inactive ERP item master", code == 409, f"got {code}")
+        psql_exec(f"UPDATE erp.item_references SET status='ACTIVE' WHERE item_id='{item_id}'")
+
+        psql_exec(f"UPDATE erp.warehouse_references SET status='INACTIVE' WHERE warehouse_code='{wh_code}'")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA",
+        }, auth_headers)
+        check("Reservation rejects inactive ERP warehouse master", code == 409, f"got {code}")
+        psql_exec(f"UPDATE erp.warehouse_references SET status='ACTIVE' WHERE warehouse_code='{wh_code}'")
+
+        reservation_request_id = str(uuid.uuid4())
         reserve_payload = {"requestId": reservation_request_id, "quantity": "10", "uom": "EA"}
         with ThreadPoolExecutor(max_workers=2) as executor:
             reserve_results = list(executor.map(
@@ -338,8 +388,17 @@ def main() -> int:
         code, _ = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", unreserved_event, secret_headers)
         check("Legacy FIFO issue is blocked while line has active preallocation", code == 409, f"got {code}")
 
-        code, started = http_json("POST", f"{base_url}/shipment-lot-reservations/{reservation_id}/begin-dispatch", {}, auth_headers)
-        check("Pre-dispatch starts only the exact reservation", code == 200 and started["status"] == "DISPATCH_STARTED", f"{code} {started}")
+        dispatch_code, dispatch_body = http_json("POST", f"{base_url}/shipment-lot-reservations/{reservation_id}/begin-dispatch", {}, auth_headers)
+        code, still_reserved = http_json("GET", f"{base_url}/shipment-lot-reservations/{reservation_id}", headers=auth_headers)
+        check("ERP JWT alone cannot bypass the unconnected MES HOLD gate",
+              dispatch_code == 409 and code == 200 and still_reserved["status"] == "RESERVED",
+              f"begin-dispatch={dispatch_code} {dispatch_body}; state={code}/{still_reserved.get('status')}")
+        # The line below simulates only the persisted result of a future authenticated
+        # MES mTLS handoff so the ERP event-consumption contract can still be tested in isolation.
+        psql_exec(
+            "UPDATE erp.shipment_line_lot_reservations "
+            f"SET status='DISPATCH_STARTED', dispatch_started_at=NOW() WHERE id='{reservation_id}'"
+        )
 
         # A partial WMS goods issue must consume the reserved FIFO allocation, not re-plan LOTs.
         first_event_id = str(uuid.uuid4())
@@ -407,7 +466,9 @@ def main() -> int:
         print("ALL FULL-LOOP O2C + MM + LOT/FIFO + RBAC + WORKER RELAY E2E CHECKS PASSED")
         return 0
     finally:
-        for p in (worker_proc, api_proc):
+        for p in (unconfigured_api_proc, worker_proc, api_proc):
+            if p is None:
+                continue
             p.terminate()
             try:
                 p.wait(timeout=5)

@@ -203,18 +203,19 @@ async fn create_reservation(
         return Ok(Json(load_reservation(&state.pool, id).await?));
     }
 
-    let line: Option<(Uuid, Decimal, Decimal, String, String, String)> = sqlx::query_as(
+    let line: Option<(Uuid, Decimal, Decimal, String, String, String, String)> = sqlx::query_as(
         r#"SELECT sil.item_id, sil.instructed_qty, sil.issued_qty, sil.uom,
-                  si.warehouse_code, si.status
+                  si.warehouse_code, si.status, so.company_code
            FROM erp.shipment_instruction_lines sil
            JOIN erp.shipment_instructions si ON si.id = sil.shipment_instruction_id
+           JOIN erp.sales_orders so ON so.id = si.sales_order_id
            WHERE sil.id = $1
            FOR UPDATE OF sil, si"#,
     )
     .bind(line_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((item_id, instructed_qty, issued_qty, line_uom, warehouse_code, si_status)) = line else {
+    let Some((item_id, instructed_qty, issued_qty, line_uom, warehouse_code, si_status, company_code)) = line else {
         return Err(AppError::not_found("출하지시 라인을 찾을 수 없습니다"));
     };
     if si_status == "CANCELLED" || si_status == "COMPLETED" {
@@ -222,6 +223,32 @@ async fn create_reservation(
     }
     if line_uom.trim().to_ascii_uppercase() != uom {
         return Err(AppError::conflict("UOM mismatch", "예약 UOM이 출하지시 라인 UOM과 일치하지 않습니다"));
+    }
+
+    let item_master: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT base_uom, status, company_code FROM erp.item_references WHERE item_id=$1",
+    )
+    .bind(item_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((base_uom, item_status, item_company)) = item_master else {
+        return Err(AppError::conflict("Item master missing", "ERP 품목 기준정보가 없어 출하 LOT 예약을 진행할 수 없습니다"));
+    };
+    if item_status != "ACTIVE" || item_company != company_code || base_uom.trim().to_ascii_uppercase() != uom {
+        return Err(AppError::conflict("Item master mismatch", "출하지시 품목의 활성 상태, 회사 또는 ERP 기본 UOM이 일치하지 않습니다"));
+    }
+    let warehouse_master: Option<(String, String)> = sqlx::query_as(
+        "SELECT company_code, status FROM erp.warehouse_references WHERE warehouse_code=$1 AND company_code=$2",
+    )
+    .bind(&warehouse_code)
+    .bind(&company_code)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((warehouse_company, warehouse_status)) = warehouse_master else {
+        return Err(AppError::conflict("Warehouse master missing", "출하지시 창고의 ERP 기준정보가 없습니다"));
+    };
+    if warehouse_status != "ACTIVE" || warehouse_company != company_code {
+        return Err(AppError::conflict("Warehouse master mismatch", "출하지시 창고가 활성 상태가 아니거나 회사가 일치하지 않습니다"));
     }
 
     let active_line_reserved: (Decimal,) = sqlx::query_as(
@@ -238,16 +265,19 @@ async fn create_reservation(
         return Err(AppError::conflict("Line quantity exceeded", "예약 수량이 출하지시 라인의 미출고 수량을 초과합니다"));
     }
 
-    let inventory_row: Option<(Decimal,)> = sqlx::query_as(
-        "SELECT qty_on_hand FROM erp.inventory WHERE warehouse_code=$1 AND item_id=$2 FOR UPDATE",
+    let inventory_row: Option<(Decimal, String)> = sqlx::query_as(
+        "SELECT qty_on_hand, company_code FROM erp.inventory WHERE warehouse_code=$1 AND item_id=$2 FOR UPDATE",
     )
     .bind(&warehouse_code)
     .bind(item_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((on_hand,)) = inventory_row else {
+    let Some((on_hand, inventory_company)) = inventory_row else {
         return Err(AppError::conflict("Inventory missing", "출하 품목의 ERP 창고 재고 원장이 없습니다"));
     };
+    if inventory_company != company_code {
+        return Err(AppError::conflict("Inventory company mismatch", "출하 지시 회사와 ERP 재고 원장 회사가 다릅니다"));
+    }
     let active_item_reserved: (Decimal,) = sqlx::query_as(
         r#"SELECT COALESCE(SUM(requested_qty - issued_qty), 0)
            FROM erp.shipment_line_lot_reservations
@@ -346,50 +376,13 @@ async fn get_reservation(
 }
 
 async fn begin_dispatch(
-    State(state): State<AppState>,
     actor: Option<Extension<Actor>>,
-    Path(reservation_id): Path<Uuid>,
 ) -> Result<Json<ReservationView>, AppError> {
     require_any_role(&actor, &["erp:operator", "erp:supervisor", "erp:admin"])?;
-    let mut tx = state.pool.begin().await?;
-    let current: Option<Header> = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
-                  requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
-                  resolution_evidence_ref
-           FROM erp.shipment_line_lot_reservations WHERE id = $1 FOR UPDATE"#,
-    )
-    .bind(reservation_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(current) = current else { return Err(AppError::not_found("출하 LOT 예약을 찾을 수 없습니다")); };
-    if current.status == "DISPATCH_STARTED" {
-        tx.commit().await?;
-        return Ok(Json(load_reservation(&state.pool, reservation_id).await?));
-    }
-    if current.status != "RESERVED" {
-        return Err(AppError::conflict("Invalid reservation state", "예약은 RESERVED 상태에서만 출고 시작할 수 있습니다"));
-    }
-    if current.lease_expires_at <= Utc::now() {
-        sqlx::query(
-            r#"UPDATE erp.shipment_line_lot_reservations
-               SET status='RECONCILIATION_REQUIRED', updated_at=NOW() WHERE id=$1"#,
-        )
-        .bind(reservation_id)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        return Err(AppError::conflict("Reservation expired", "임대가 만료되어 대사 전에는 출고를 시작할 수 없습니다"));
-    }
-    sqlx::query(
-        r#"UPDATE erp.shipment_line_lot_reservations
-           SET status='DISPATCH_STARTED', dispatch_started_at=NOW(), updated_at=NOW()
-           WHERE id=$1"#,
-    )
-    .bind(reservation_id)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Json(load_reservation(&state.pool, reservation_id).await?))
+    Err(AppError::conflict(
+        "Authenticated MES HOLD gate unavailable",
+        "인증된 MES HOLD gate 서비스 연결이 없어 ERP 출고 시작을 차단했습니다. HOLD 검증과 서비스 신원 계약이 연결된 뒤 재시도하세요",
+    ))
 }
 
 async fn cancel_reservation(
@@ -502,6 +495,28 @@ pub async fn apply_reserved_issue(
         || current.warehouse_code != warehouse_code
     {
         return Err(AppError::conflict("Reservation mismatch", "출고 이벤트의 라인, 품목 또는 창고가 예약과 다릅니다"));
+    }
+    let item_master: Option<(String, String)> = sqlx::query_as(
+        "SELECT base_uom, company_code FROM erp.item_references WHERE item_id=$1 AND status='ACTIVE'",
+    )
+    .bind(item_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let warehouse_master: Option<(String,)> = sqlx::query_as(
+        "SELECT company_code FROM erp.warehouse_references WHERE warehouse_code=$1 AND company_code=$2 AND status='ACTIVE'",
+    )
+    .bind(warehouse_code)
+    .bind(company_code)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((base_uom, item_company)) = item_master else {
+        return Err(AppError::conflict("Item master unavailable", "ERP 품목 기준정보가 비활성 또는 미등록 상태입니다"));
+    };
+    if item_company != company_code || base_uom.trim().to_ascii_uppercase() != current.uom {
+        return Err(AppError::conflict("UOM or company mismatch", "예약 UOM 또는 품목 회사가 ERP 기본 기준과 다릅니다"));
+    }
+    if warehouse_master.is_none() {
+        return Err(AppError::conflict("Warehouse master unavailable", "ERP 출하지시 창고가 비활성 또는 미등록 상태입니다"));
     }
     if current.dispatch_started_at.is_none()
         || !matches!(current.status.as_str(), "DISPATCH_STARTED" | "PARTIALLY_ISSUED" | "RECONCILIATION_REQUIRED")
