@@ -4,20 +4,28 @@
 import React, { useEffect, useState } from "react";
 import {
   Bell,
+  Box,
   Calendar,
+  CheckSquare,
+  Clock,
+  Database,
   Factory,
   Home,
   LayoutDashboard,
+  Monitor,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   RefreshCw,
   Search,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Star,
+  TrendingUp,
+  Truck,
   User,
   Wallet,
 } from "lucide-react";
@@ -72,10 +80,30 @@ export default function ErpShellPage() {
 
   // Datasets
   const [exec, setExec] = useState<any>(null);
+  const [invDash, setInvDash] = useState<any>(null);
   const [trends, setTrends] = useState<{ salesTrend: any[]; inventoryMovementTrend: any[] } | null>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [question, setQuestion] = useState("");
   const [copilotReply, setCopilotReply] = useState("");
+
+  function readJwtProfile(tok: string): { name: string; role: string } {
+    try {
+      const part = tok.split(".")[1];
+      if (!part) return { name: "사용자", role: "관리자" };
+      const json = JSON.parse(atob(part.replaceAll("-", "+").replaceAll("_", "/")));
+      const roles: string[] = json?.realm_access?.roles ?? json?.roles ?? [];
+      const role =
+        roles.includes("platform:admin") || roles.includes("erp:admin")
+          ? "관리자"
+          : roles.includes("erp:supervisor")
+            ? "책임자"
+            : "실무자";
+      return { name: json?.name ?? json?.preferred_username ?? "사용자", role };
+    } catch {
+      return { name: "사용자", role: "관리자" };
+    }
+  }
+  const profile = token ? readJwtProfile(token) : null;
 
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
@@ -134,14 +162,20 @@ export default function ErpShellPage() {
     setError("");
     try {
       if (nextTab === "dashboard" || nextTab === "my") {
-        const [e, t, a] = await Promise.all([
+        const [e, iv, t, a, ap, snap] = await Promise.all([
           erpFetch<any>("/api/v1/dashboard/executive", {}, activeToken),
+          erpFetch<any>("/api/v1/dashboard/inventory", {}, activeToken),
           erpFetch<any>("/api/v1/dashboard/trends", {}, activeToken),
           erpFetch<any[]>("/api/v1/pilot/alerts", {}, activeToken),
+          erpFetch<any[]>(`/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`, {}, activeToken),
+          erpFetch<any>("/api/v1/mdm/snapshot", {}, activeToken),
         ]);
         setExec(e);
+        setInvDash(iv);
         setTrends(t);
         setAlerts(a);
+        setApprovals(ap);
+        setMdmSnap(snap);
       } else if (nextTab === "sales") {
         const [so, qt, rma, pp] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/sales-orders?page=1&size=50", {}, activeToken),
@@ -416,10 +450,13 @@ export default function ErpShellPage() {
                 setStoredToken("");
                 setToken("");
               }}
-              className="flex items-center gap-1 whitespace-nowrap rounded bg-white/10 px-2.5 py-1.5 hover:bg-white/20"
+              className="flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 hover:bg-white/20"
             >
-              <User className="h-3.5 w-3.5" />
-              로그아웃
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-500 text-[11px] font-bold">
+                {(profile?.name ?? "U").slice(0, 1).toUpperCase()}
+              </span>
+              <span>{profile?.name ?? "사용자"}</span>
+              <span className="opacity-70">▾</span>
             </button>
           ) : (
             <button
@@ -540,6 +577,27 @@ export default function ErpShellPage() {
             </ul>
           ) : (
             <div className="p-3 text-xs">
+              {recent.length > 0 && (
+                <div className="mb-3 border-b border-slate-100 pb-2.5">
+                  <div className="mb-1.5 flex items-center gap-1 font-semibold text-slate-400">
+                    <Clock className="h-3 w-3" />
+                    최근 메뉴
+                  </div>
+                  <ul className="space-y-0.5">
+                    {recent.map((r) => (
+                      <li key={`sb-${r.tab}-${r.subKey}`}>
+                        <button
+                          type="button"
+                          onClick={() => navigate(r.tab, r.subKey)}
+                          className="w-full truncate rounded px-2 py-1 text-left text-slate-600 hover:bg-slate-100"
+                        >
+                          {r.label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="mb-2 font-bold text-slate-500">
                 {activeMenu ? `${activeMenu.label} 업무` : "즐겨찾기"}
               </div>
@@ -581,18 +639,24 @@ export default function ErpShellPage() {
         </aside>
 
         <main className="min-w-0 flex-1 space-y-4 p-5">
-          {/* 브레드크럼 */}
+          {/* 브레드크럼 + 역할 배지 (:5183 동일) */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <div>
               {tab === "my"
                 ? "MY > 즐겨찾기"
                 : `${activeMenu?.label ?? ""} > ${activeSub?.label ?? ""}${activeSub?.tcode ? ` (${activeSub.tcode})` : ""}`}
             </div>
-            {toast && (
-              <span className="rounded-full bg-emerald-100 px-3 py-1 font-semibold text-emerald-800">
-                {toast}
+            <div className="flex items-center gap-2">
+              {toast && (
+                <span className="rounded-full bg-emerald-100 px-3 py-1 font-semibold text-emerald-800">
+                  {toast}
+                </span>
+              )}
+              <Monitor className="h-3.5 w-3.5 text-slate-400" />
+              <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[11px] font-bold text-purple-700">
+                {profile?.role ?? "관리자"}
               </span>
-            )}
+            </div>
           </div>
 
           {/* 서브탭 바 (:5183 스타일) */}
@@ -682,26 +746,128 @@ export default function ErpShellPage() {
             />
           )}
 
-          {/* 1. 대시보드 */}
+          {/* 1. 대시보드 (:5183 Pin-to-Pin — 주요 KPI 7카드 + 메뉴 8타일) */}
           {!selectedObj && tab === "dashboard" && (
             <>
-              {(subKey === "overview" || subKey === "alerts") && exec && (
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  {[
-                    ["누적 매출", exec.totalRevenue],
-                    ["미수 AR", exec.openArAmount],
-                    ["미지급 AP", exec.openApAmount],
-                    ["총 재고 수량", exec.totalInventoryQty],
-                    ["진행중 수주", `${exec.openSalesOrders}건`],
-                    ["진행중 발주", `${exec.openPurchaseOrders}건`],
-                    ["진행중 생산오더", `${exec.openProductionOrders}건`],
-                    ["품질 합격률", exec.qualityPassRatePct == null ? "-" : `${exec.qualityPassRatePct}%`],
-                  ].map(([label, val]) => (
-                    <div key={label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                      <div className="text-xs text-slate-500">{label}</div>
-                      <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">{val}</div>
-                    </div>
-                  ))}
+              {(subKey === "overview" || subKey === "alerts") && (
+                <div>
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-slate-900">주요 KPI</h2>
+                    <span className="text-xs text-slate-400">기준: 현재</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                    {[
+                      {
+                        label: "미결 수주",
+                        value: exec ? exec.openSalesOrders : "-",
+                        unit: "건",
+                        status: !exec ? "정상" : exec.openSalesOrders > 20 ? "주의" : "정상",
+                        sub: exec ? `↗ +${exec.openSalesOrders}건` : "기준: 현재",
+                      },
+                      {
+                        label: "미결 발주",
+                        value: exec ? exec.openPurchaseOrders : "-",
+                        unit: "건",
+                        status: !exec ? "정상" : exec.openPurchaseOrders > 10 ? "위험" : exec.openPurchaseOrders > 0 ? "주의" : "정상",
+                        sub: exec ? `↗ +${exec.openPurchaseOrders}건` : "기준: 현재",
+                      },
+                      {
+                        label: "승인 대기",
+                        value: token ? approvals.filter((a) => a.status === "PENDING").length : "-",
+                        unit: "건",
+                        status: "정상",
+                        sub: "— ±0건",
+                      },
+                      {
+                        label: "등록 품목수",
+                        value: mdmSnap ? mdmSnap.counts.items : "-",
+                        unit: "개",
+                        status: "정상",
+                        sub: mdmSnap ? `— ${mdmSnap.counts.items}개` : "기준: 현재",
+                      },
+                      {
+                        label: "매출채권 (AR)",
+                        value: exec ? Number(exec.openArAmount).toLocaleString("ko-KR") : "-",
+                        unit: "원",
+                        status: "정상",
+                        sub: "— 기준: 현재",
+                      },
+                      {
+                        label: "매입채무 (AP)",
+                        value: exec ? Number(exec.openApAmount).toLocaleString("ko-KR") : "-",
+                        unit: "원",
+                        status: "정상",
+                        sub: "— 기준: 현재",
+                      },
+                      {
+                        label: "LOT 정합성 불일치",
+                        value: invDash ? invDash.inconsistentLotCount : "-",
+                        unit: "건",
+                        status: invDash && invDash.inconsistentLotCount > 0 ? "위험" : "정상",
+                        sub: invDash ? `— ${invDash.inconsistentLotCount}건` : "— ±0건",
+                      },
+                    ].map((k) => {
+                      const isDanger = k.status === "위험";
+                      const isWarn = k.status === "주의";
+                      const dotColor = isDanger ? "bg-red-500" : isWarn ? "bg-amber-400" : "bg-emerald-500";
+                      const borderB = isDanger ? "border-b-red-500" : isWarn ? "border-b-amber-400" : "border-b-emerald-500";
+                      const badge = isDanger
+                        ? "bg-red-50 text-red-600 border-red-200"
+                        : isWarn
+                          ? "bg-amber-50 text-amber-700 border-amber-200"
+                          : "bg-emerald-50 text-emerald-700 border-emerald-200";
+                      return (
+                        <div
+                          key={k.label}
+                          className={`rounded-xl border border-slate-200 border-b-[3px] ${borderB} bg-white p-4 shadow-sm`}
+                        >
+                          <div className="flex items-center justify-between text-xs text-slate-500">
+                            <span>{k.label}</span>
+                            <span className={`h-2 w-2 rounded-full ${dotColor}`} />
+                          </div>
+                          <div className="mt-2 flex items-baseline gap-1">
+                            <span className="text-2xl font-bold tabular-nums text-slate-900">{k.value}</span>
+                            <span className="text-xs text-slate-500">{k.unit}</span>
+                          </div>
+                          <div className="mt-3 flex items-center justify-between text-[11px]">
+                            <span className="text-slate-400">{k.sub}</span>
+                            <span className={`rounded border px-1.5 py-0.5 font-semibold ${badge}`}>
+                              {k.status}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {subKey === "overview" && (
+                <div>
+                  <h2 className="mb-2.5 text-sm font-bold text-slate-900">메뉴</h2>
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+                    {[
+                      { label: "기준정보", sub: "품목·거래처", Icon: Database, cls: "bg-purple-50 border-purple-200 text-purple-700", t: "system" as DomainTab, sk: "mdm" },
+                      { label: "영업", sub: "수주·출하·매출", Icon: TrendingUp, cls: "bg-blue-50 border-blue-200 text-blue-700", t: "sales" as DomainTab, sk: "orders" },
+                      { label: "구매", sub: "발주·입고·매입", Icon: ShoppingBag, cls: "bg-emerald-50 border-emerald-200 text-emerald-700", t: "procurement" as DomainTab, sk: "po" },
+                      { label: "생산", sub: "작업지시·실적", Icon: Factory, cls: "bg-amber-50 border-amber-200 text-amber-700", t: "production" as DomainTab, sk: "orders" },
+                      { label: "재고", sub: "재고·LOT·이동", Icon: Box, cls: "bg-cyan-50 border-cyan-200 text-cyan-700", t: "procurement" as DomainTab, sk: "inventory" },
+                      { label: "품질", sub: "검사·부적합", Icon: CheckSquare, cls: "bg-rose-50 border-rose-200 text-rose-700", t: "quality" as DomainTab, sk: "inspections" },
+                      { label: "물류", sub: "출하·배송", Icon: Truck, cls: "bg-slate-50 border-slate-200 text-slate-700", t: "sales" as DomainTab, sk: "returns" },
+                      { label: "SCM", sub: "수요·공급 관제", Icon: Sparkles, cls: "bg-indigo-50 border-indigo-200 text-indigo-700", t: "production" as DomainTab, sk: "mrp" },
+                    ].map(({ label, sub, Icon, cls, t, sk }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => navigate(t, sk)}
+                        className={`flex flex-col items-center justify-center rounded-xl border p-4 text-center transition hover:shadow-md ${cls}`}
+                      >
+                        <Icon className="mb-2 h-5 w-5" />
+                        <span className="text-sm font-bold">{label}</span>
+                        <span className="mt-0.5 text-[11px] opacity-75">{sub}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
