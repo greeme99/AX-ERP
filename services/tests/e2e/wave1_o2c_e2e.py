@@ -154,7 +154,7 @@ def start_mtls_mes_server(temp_dir: str, real_mes_api_dir: str | None = None, re
                        cwd=real_mes_api_dir, env=mes_env, check=True, capture_output=True, text=True, timeout=120)
         port = _free_port()
         mes_env["ERP_SHIPMENT_INSTRUCTION_MTLS_PORT"] = str(port)
-        mes_proc = subprocess.Popen(["node", "dist/main.js"], cwd=real_mes_api_dir, env=mes_env,
+        mes_proc = subprocess.Popen(["node", "dist/src/main.js"], cwd=real_mes_api_dir, env=mes_env,
                                     stdout=open(os.path.join(temp_dir, "p66-mes.log"), "wb"),
                                     stderr=subprocess.STDOUT)
         context = ssl.create_default_context(cafile=ca_cert)
