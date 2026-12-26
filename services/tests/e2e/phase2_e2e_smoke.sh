@@ -88,13 +88,19 @@ try:
 
     token = os.environ.get("TOKEN", "").strip()
     if not token:
+        cli_id_val = os.environ.get("KC_CLI_ID", "ax-erp-cli")
+        cli_secret = os.environ.get("KC_CLI_SECRET", "").strip()
+        if not cli_secret:
+            internal_id = kcadm(f'/opt/keycloak/bin/kcadm.sh get clients -r ax-enterprise -q clientId={cli_id_val} --fields id --format csv --noquotes')
+            sec_json = kcadm(f'/opt/keycloak/bin/kcadm.sh get clients/{internal_id}/client-secret -r ax-enterprise')
+            cli_secret = json.loads(sec_json)["value"]
         uname = f"erp-gate-{uuid.uuid4().hex[:8]}"
         pw = secrets.token_urlsafe(18)
         kcadm(f'/opt/keycloak/bin/kcadm.sh create users -r ax-enterprise -s username={uname} -s enabled=true -s email={uname}@example.local -s emailVerified=true -s firstName=Gate -s lastName=Test >/dev/null')
         tmp_uid = kcadm(f'/opt/keycloak/bin/kcadm.sh get users -r ax-enterprise -q username={uname} --fields id --format csv --noquotes')
-        kcadm(f'/opt/keycloak/bin/kcadm.sh set-password -r ax-enterprise --userid {tmp_uid} --new-password "{pw}" >/dev/null')
+        kcadm(f'/opt/keycloak/bin/kcadm.sh set-password -r ax-enterprise --userid {tmp_uid} --new-password "{pw}" --temporary=false >/dev/null')
         kcadm(f'/opt/keycloak/bin/kcadm.sh add-roles -r ax-enterprise --uusername {uname} --rolename platform:admin >/dev/null')
-        data = urllib.parse.urlencode({"grant_type": "password", "client_id": "ax-platform-web", "username": uname, "password": pw}).encode()
+        data = urllib.parse.urlencode({"grant_type": "password", "client_id": cli_id_val, "client_secret": cli_secret, "username": uname, "password": pw}).encode()
         req = urllib.request.Request(f"{KC_ISSUER}/protocol/openid-connect/token", data=data, headers={"Content-Type": "application/x-www-form-urlencoded"})
         with urllib.request.urlopen(req, timeout=8) as r:
             token = json.loads(r.read().decode())["access_token"]
