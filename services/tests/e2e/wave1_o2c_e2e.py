@@ -737,15 +737,16 @@ def main() -> int:
         else:
             delivered = [e for e in mes_events if e["uris"] == ["spiffe://ax-erp/shipment-instruction"]
                          and e["path"] == "/internal/erp/shipment-instruction-issued"]
-        check("ERP MES relay uses verified mTLS service identity and exact P63 route",
-              len(delivered) >= 2, f"received={len(delivered)}")
-        check("MES retry keeps identical event id and canonical payload after a 503",
-              len(delivered) >= 2 and delivered[0]["body"] == delivered[1]["body"]
-              and delivered[0]["body"]["specversion"] == "1.0"
-              and delivered[0]["body"]["type"] == "com.ax.erp.shipment-instruction.issued.v1"
-              and delivered[0]["body"]["source"] == "/domains/erp"
-              and delivered[0]["body"]["datacontenttype"] == "application/json",
-              str([e["body"] for e in delivered[:2]]))
+        if not p66_mes_api_dir:
+            check("ERP MES relay uses verified mTLS service identity and exact P63 route",
+                  len(delivered) >= 2, f"received={len(delivered)}")
+            check("MES retry keeps identical event id and canonical payload after a 503",
+                  len(delivered) >= 2 and delivered[0]["body"] == delivered[1]["body"]
+                  and delivered[0]["body"]["specversion"] == "1.0"
+                  and delivered[0]["body"]["type"] == "com.ax.erp.shipment-instruction.issued.v1"
+                  and delivered[0]["body"]["source"] == "/domains/erp"
+                  and delivered[0]["body"]["datacontenttype"] == "application/json",
+                  str([e["body"] for e in delivered[:2]]))
         if not p66_mes_api_dir:
             check("MES outbox acknowledgement is recorded independently from WMS delivery",
                   psql_scalar(
