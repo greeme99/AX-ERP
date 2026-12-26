@@ -174,8 +174,23 @@ try:
     assert st == 200 and wr["applied"] is True
     st, cr = http_json("POST", f"{ERP_URL}/api/v1/internal/events/crm-erp-handoff-requested", {"id": evt_crm, "type": "crm.erp-handoff.requested", "source": "urn:ax:crm", "time": "2026-12-26T08:40:00Z", "data": {"correlationId": TAG}}, internal=True)
     assert st == 202 and cr["applied"] is True
-    print("PASS [8/8] Master sync (Partner BOTH / BOM / WMS Adjust / CRM Handoff)")
-    print("PHASE 2 E2E GATE: ALL 8/8 CHECKS PASSED")
+    print("PASS [8/9] Master sync (Partner BOTH / BOM / WMS Adjust / CRM Handoff)")
+
+    # MVP Dashboards, Trends & Copilot
+    for dpath in [
+        "/api/v1/dashboard/executive",
+        "/api/v1/dashboard/scm-control-tower",
+        "/api/v1/dashboard/production-control-tower",
+        "/api/v1/dashboard/inventory",
+        "/api/v1/dashboard/trends",
+        "/api/v1/copilot/briefing",
+    ]:
+        st, body = http_json("GET", f"{ERP_URL}{dpath}", token=token)
+        assert st == 200 and isinstance(body, dict), f"MVP GET failed: {dpath} -> {st}"
+    st, ans = http_json("POST", f"{ERP_URL}/api/v1/copilot/ask", {"question": "매출 현황 알려줘"}, token=token)
+    assert st == 200 and ans.get("intent") == "SALES" and ans.get("answer"), f"Copilot ask failed: {st} {ans}"
+    print("PASS [9/9] MVP Dashboards / Trends / Copilot (briefing + ask)")
+    print("PHASE 2 + MVP E2E GATE: ALL 9/9 CHECKS PASSED")
 finally:
     evt_list = ",".join(f"'{e}'" for e in evt_ids)
     sql = f"""
