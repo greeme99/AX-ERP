@@ -166,15 +166,16 @@ async fn health() -> Json<Value> {
 }
 
 fn verify_internal_secret(state: &AppState, headers: &HeaderMap) -> Result<(), AppError> {
-    if let Some(expected) = &state.internal_event_secret {
-        let provided = headers
-            .get("x-internal-event-secret")
-            .and_then(|v| v.to_str().ok());
-        if provided != Some(expected.as_str()) {
-            return Err(AppError::unauthorized(
-                "유효하지 않은 X-Internal-Event-Secret 헤더입니다",
-            ));
-        }
+    let expected = state.internal_event_secret.as_deref().ok_or_else(|| {
+        AppError::unauthorized("내부 이벤트 secret이 설정되지 않아 요청을 거부했습니다")
+    })?;
+    let provided = headers
+        .get("x-internal-event-secret")
+        .and_then(|v| v.to_str().ok());
+    if provided != Some(expected) {
+        return Err(AppError::unauthorized(
+            "유효하지 않은 X-Internal-Event-Secret 헤더입니다",
+        ));
     }
     Ok(())
 }
