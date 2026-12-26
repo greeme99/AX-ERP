@@ -131,7 +131,10 @@ def start_mtls_mes_server(temp_dir: str):
 
     class MesHandler(BaseHTTPRequestHandler):
         def do_POST(self):
-            if self.path != "/internal/erp/shipment-instruction-issued":
+            if self.path not in (
+                "/internal/erp/shipment-instruction-issued",
+                "/internal/erp/shipment-lot-reservation-created",
+            ):
                 self.send_response(404)
                 self.end_headers()
                 return
@@ -139,7 +142,7 @@ def start_mtls_mes_server(temp_dir: str):
             uris = [value for kind, value in peer.get("subjectAltName", ()) if kind == "URI"]
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-            received.append({"uris": uris, "body": body})
+            received.append({"path": self.path, "uris": uris, "body": body})
             # Force a retry once to prove the producer retries the same CloudEvent identity and content.
             self.send_response(503 if len(received) == 1 else 204)
             self.end_headers()
@@ -241,6 +244,7 @@ def main() -> int:
     issuer = f"http://127.0.0.1:{mock_port}/realms/ax-enterprise"
     wms_relay_url = f"http://127.0.0.1:{mock_port}/wms-relay"
     mes_relay_url = f"https://localhost:{mes_port}/internal/erp/shipment-instruction-issued"
+    mes_reservation_url = f"https://localhost:{mes_port}/internal/erp/shipment-lot-reservation-created"
 
     now = datetime.now(timezone.utc)
     admin_jwt = sign_rs256_jwt(private_key, {
@@ -269,6 +273,7 @@ def main() -> int:
         "INTERNAL_EVENT_SECRET": INTERNAL_SECRET,
         "WMS_SHIPMENT_INSTRUCTION_URL": wms_relay_url,
         "MES_SHIPMENT_INSTRUCTION_URL": mes_relay_url,
+        "MES_SHIPMENT_RESERVATION_URL": mes_reservation_url,
         "MES_SHIPMENT_INSTRUCTION_MTLS_IDENTITY_FILE": mes_identity_file,
         "MES_SHIPMENT_INSTRUCTION_MTLS_CA_FILE": mes_ca_file,
         "OUTBOX_POLL_MS": "200",
@@ -461,6 +466,10 @@ def main() -> int:
         ))
         check("FIFO allocation evidence contains immutable ERP line, reservation, WMS warehouse and LOT keys",
               evidence["shipmentInstructionLineId"] == si_line_id
+              and evidence["shipmentInstructionVersion"] == int(psql_scalar(
+                  f"SELECT si.version FROM erp.shipment_instructions si JOIN erp.shipment_instruction_lines sil "
+                  f"ON sil.shipment_instruction_id=si.id WHERE sil.id='{si_line_id}'"
+              ))
               and evidence["reservationId"] == reservation_id
               and evidence["requestId"] == reservation_request_id
               and evidence["itemId"] == item_id
@@ -578,7 +587,11 @@ def main() -> int:
                 "SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-instruction.issued.v1' "
                 "AND mes_published_at IS NULL;"
             )
-            if unpublished == "0" and mes_pending == "0" and len(relayed_events) >= 1 and len(mes_events) >= 2:
+            reservation_pending = psql_scalar(
+                "SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' "
+                "AND mes_published_at IS NULL;"
+            )
+            if unpublished == "0" and mes_pending == "0" and reservation_pending == "0" and len(relayed_events) >= 1 and len(mes_events) >= 3:
                 break
             time.sleep(0.2)
         check("Outbox worker drained all events (published_at set)", unpublished == "0", f"unpublished={unpublished}")
@@ -589,7 +602,8 @@ def main() -> int:
                 and e["body"]["source"] == "/domains/erp" for e in relayed_events),
             str(relayed_events),
         )
-        delivered = [e for e in mes_events if e["uris"] == ["spiffe://ax-erp/shipment-instruction"]]
+        delivered = [e for e in mes_events if e["uris"] == ["spiffe://ax-erp/shipment-instruction"]
+                     and e["path"] == "/internal/erp/shipment-instruction-issued"]
         check("ERP MES relay uses verified mTLS service identity and exact P63 route",
               len(delivered) >= 2, f"received={len(delivered)}")
         check("MES retry keeps identical event id and canonical payload after a 503",
@@ -604,14 +618,20 @@ def main() -> int:
                   "SELECT (mes_attempts >= 2 AND mes_published_at IS NOT NULL)::text "
                   "FROM erp.outbox WHERE type='com.ax.erp.shipment-instruction.issued.v1' LIMIT 1"
               ) == "true", "MES delivery marker")
-        check("Reservation evidence remains pending until a dedicated MES evidence receiver exists",
-              psql_scalar(evidence_count_sql) == "1"
+        reservation_deliveries = [e for e in mes_events
+                                  if e["path"] == "/internal/erp/shipment-lot-reservation-created"
+                                  and e["uris"] == ["spiffe://ax-erp/shipment-instruction"]]
+        check("MES durably acknowledges exact reservation/LOT evidence through the separate mTLS route",
+              len(reservation_deliveries) == 1
+              and reservation_deliveries[0]["body"]["type"] == "com.ax.erp.shipment-lot-reservation.created.v1"
+              and reservation_deliveries[0]["body"]["source"] == "/domains/erp"
+              and reservation_deliveries[0]["body"]["data"] == evidence
               and psql_scalar(
-                  "SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' "
-                  "AND mes_published_at IS NULL"
-              ) == "1", "evidence intentionally parked; no unsupported receiver acknowledgement")
+                  "SELECT (mes_attempts >= 1 AND mes_published_at IS NOT NULL)::text "
+                  "FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' LIMIT 1"
+              ) == "true", str(reservation_deliveries))
 
-        print("ALL FULL-LOOP O2C + MM + LOT/FIFO + RBAC + CANONICAL OUTBOX + MES mTLS RETRY E2E CHECKS PASSED")
+        print("ALL FULL-LOOP O2C + MM + LOT/FIFO + RBAC + CANONICAL INSTRUCTION/RESERVATION OUTBOX + MES mTLS E2E CHECKS PASSED")
         return 0
     finally:
         for p in (unconfigured_api_proc, worker_proc, api_proc):
