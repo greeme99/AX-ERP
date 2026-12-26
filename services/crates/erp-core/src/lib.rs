@@ -35,7 +35,11 @@ pub struct AppConfig {
     pub port: u16,
     pub internal_event_secret: Option<String>,
     pub wms_goods_issue_relay_url: Option<String>,
+    pub event_archive_url: Option<String>,
+    pub eis_invoice_issued_url: Option<String>,
+    pub crm_customer_updated_url: Option<String>,
     pub outbox_poll_ms: u64,
+    pub outbox_max_attempts: i32,
     pub auth_required: bool,
     pub keycloak_issuer: String,
     pub keycloak_jwks_url: Option<String>,
@@ -58,10 +62,27 @@ impl AppConfig {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let event_archive_url = std::env::var("EVENT_ARCHIVE_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let eis_invoice_issued_url = std::env::var("EIS_INVOICE_ISSUED_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let crm_customer_updated_url = std::env::var("CRM_CUSTOMER_UPDATED_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let outbox_poll_ms = std::env::var("OUTBOX_POLL_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(2000);
+        let outbox_max_attempts = std::env::var("OUTBOX_MAX_ATTEMPTS")
+            .ok()
+            .and_then(|v| v.parse::<i32>().ok())
+            .unwrap_or(5)
+            .max(1);
         let auth_required = std::env::var("AUTH_REQUIRED")
             .map(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no"))
             .unwrap_or(true);
@@ -80,7 +101,11 @@ impl AppConfig {
             port,
             internal_event_secret,
             wms_goods_issue_relay_url,
+            event_archive_url,
+            eis_invoice_issued_url,
+            crm_customer_updated_url,
             outbox_poll_ms,
+            outbox_max_attempts,
             auth_required,
             keycloak_issuer,
             keycloak_jwks_url,

@@ -29,9 +29,11 @@ use erp_domain::{
     ShipmentInstructionPayload,
 };
 use erp_master_sync::{
-    handle_crm_handoff_requested, handle_item_deactivated, handle_item_upserted,
-    handle_partner_upserted, handle_warehouse_synced, ErpHandoffRequestedPayload,
+    handle_bom_released, handle_crm_handoff_requested, handle_item_deactivated,
+    handle_item_upserted, handle_partner_upserted, handle_warehouse_synced,
+    handle_wms_stock_adjusted, BomReleasedPayload, ErpHandoffRequestedPayload,
     ItemDeactivatedPayload, ItemPayload, PartnerPayload, SyncResult, WarehouseSyncedPayload,
+    WmsStockAdjustedPayload,
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -147,6 +149,14 @@ async fn main() {
         .route(
             "/internal/events/qms-inspection-completed",
             post(quality::qms_inspection_completed_event),
+        )
+        .route(
+            "/internal/events/mdm-bom-released",
+            post(mdm_bom_released),
+        )
+        .route(
+            "/internal/events/wms-stock-adjusted",
+            post(wms_stock_adjusted),
         );
 
     let api_routes = Router::new()
@@ -971,4 +981,22 @@ async fn crm_handoff_requested(
     verify_internal_secret(&state, &headers)?;
     let res = handle_crm_handoff_requested(&state.pool, envelope).await?;
     Ok((StatusCode::ACCEPTED, Json(res)))
+}
+
+async fn mdm_bom_released(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(envelope): Json<DomainEventEnvelope<BomReleasedPayload>>,
+) -> Result<Json<SyncResult>, AppError> {
+    verify_internal_secret(&state, &headers)?;
+    Ok(Json(handle_bom_released(&state.pool, envelope).await?))
+}
+
+async fn wms_stock_adjusted(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(envelope): Json<DomainEventEnvelope<WmsStockAdjustedPayload>>,
+) -> Result<Json<SyncResult>, AppError> {
+    verify_internal_secret(&state, &headers)?;
+    Ok(Json(handle_wms_stock_adjusted(&state.pool, envelope).await?))
 }
