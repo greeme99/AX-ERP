@@ -37,33 +37,22 @@ SQL
 
 docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
   < "${SERVICES_DIR}/migrations/0004_shipment_line_lot_reservations.sql"
-docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e <<'SQL'
-DO $
-BEGIN
-  IF (SELECT qty_on_hand FROM erp.inventory WHERE warehouse_code='P58-SEED-WH') <> 5
-     OR (SELECT remaining_qty FROM erp.lots WHERE lot_no='P58-MIGRATION-LOT') <> 5 THEN
-    RAISE EXCEPTION 'P58 migration changed seeded inventory or LOT rows';
-  END IF;
-END $;
-DELETE FROM erp.lots WHERE lot_no='P58-MIGRATION-LOT';
-DELETE FROM erp.inventory WHERE warehouse_code='P58-SEED-WH';
-SQL
+P58_PRESERVED="$(docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e -t -A -c \
+  "SELECT (i.qty_on_hand = 5 AND l.remaining_qty = 5)::text FROM erp.inventory i CROSS JOIN erp.lots l WHERE i.warehouse_code='P58-SEED-WH' AND l.lot_no='P58-MIGRATION-LOT'")"
+if [[ "${P58_PRESERVED}" != "true" ]]; then
+  echo "P58 migration changed seeded inventory or LOT rows" >&2
+  exit 1
+fi
+docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e -c \
+  "DELETE FROM erp.lots WHERE lot_no='P58-MIGRATION-LOT'; DELETE FROM erp.inventory WHERE warehouse_code='P58-SEED-WH';"
 
 docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
   < "${SERVICES_DIR}/migrations/0005_mes_shipment_outbox_evidence.sql"
-docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e <<'SQL'
-DO $
-BEGIN
-  IF (SELECT count(*) FROM information_schema.columns WHERE table_schema='erp'
-       AND table_name='shipment_line_lot_reservations' AND column_name='warehouse_id') <> 1
-     OR (SELECT count(*) FROM information_schema.columns WHERE table_schema='erp'
-       AND table_name='outbox' AND column_name='mes_published_at') <> 1
-     OR (SELECT count(*) FROM information_schema.columns WHERE table_schema='erp'
-       AND table_name='outbox' AND column_name='mes_attempts') <> 1 THEN
-    RAISE EXCEPTION 'P64 additive migration fields are missing';
-  END IF;
-END $;
-SQL
-
+P64_COLUMNS="$(docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e -t -A -c \
+  "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='erp' AND ((table_name='shipment_line_lot_reservations' AND column_name='warehouse_id') OR (table_name='outbox' AND column_name IN ('mes_published_at','mes_attempts')))")"
+if [[ "${P64_COLUMNS}" != "3" ]]; then
+  echo "P64 additive migration fields are missing" >&2
+  exit 1
+fi
 echo "[4/4] Running Wave 1 O2C + Keycloak RS256 JWKS + MES mTLS outbox E2E suite..."
 python3 "${SCRIPT_DIR}/wave1_o2c_e2e.py"
