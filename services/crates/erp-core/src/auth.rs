@@ -133,6 +133,18 @@ impl Actor {
             .iter()
             .any(|r| r == role || r == "platform:admin" || r == "erp:admin")
     }
+
+    pub fn require_any_role(&self, allowed: &[&str]) -> Result<(), AppError> {
+        if allowed.iter().any(|r| self.has_role(r)) {
+            Ok(())
+        } else {
+            Err(AppError {
+                status: axum::http::StatusCode::FORBIDDEN,
+                title: "Forbidden".to_string(),
+                detail: format!("필요한 역할 권한이 없습니다 (허용: {})", allowed.join(", ")),
+            })
+        }
+    }
 }
 
 #[derive(Clone)]

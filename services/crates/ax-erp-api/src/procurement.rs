@@ -1,11 +1,11 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
 use chrono::Utc;
-use erp_core::{enqueue_outbox, event_types, next_code, AppError};
+use erp_core::{auth::Actor, enqueue_outbox, event_types, next_code, AppError};
 use erp_domain::{
     procurement::{
         assert_po_approvable, assert_po_cancellable, assert_po_receivable,
@@ -21,7 +21,7 @@ use serde::Deserialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::AppState;
+use crate::{inventory, AppState};
 
 #[derive(Debug, Deserialize)]
 pub struct ListQuery {
@@ -241,8 +241,12 @@ async fn create_purchase_order(
 
 async fn approve_purchase_order(
     State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
     Path(id): Path<Uuid>,
 ) -> Result<Json<PurchaseOrderWithLines>, AppError> {
+    if let Some(Extension(a)) = actor {
+        a.require_any_role(&["erp:supervisor", "erp:admin"])?;
+    }
     let existing = load_po_with_lines(&state.pool, id).await?;
     assert_po_approvable(&existing.order.status)?;
 
@@ -374,6 +378,18 @@ async fn post_goods_receipt(
         .bind(l.quantity)
         .bind(&po_line.uom)
         .fetch_one(&mut *tx)
+        .await?;
+
+        inventory::record_receipt_lot(
+            &state.pool,
+            &mut tx,
+            &dto.warehouse_code,
+            po_line.item_id,
+            &existing.order.company_code,
+            l.quantity,
+            "GOODS_RECEIPT",
+            gr_id,
+        )
         .await?;
 
         event_lines.push(GoodsReceiptPostedLine {

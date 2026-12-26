@@ -1,3 +1,4 @@
+pub mod inventory;
 pub mod procurement;
 
 use chrono::{DateTime, Utc};

@@ -1,9 +1,10 @@
+mod inventory;
 mod procurement;
 
 use std::{collections::HashMap, net::SocketAddr, str::FromStr};
 
 use axum::{
-    extract::{Path, Query, Request, State},
+    extract::{Extension, Path, Query, Request, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
     middleware::{self, Next},
     response::Response,
@@ -12,8 +13,8 @@ use axum::{
 };
 use chrono::{Duration, Utc};
 use erp_core::{
-    auth::JwksVerifier, claim_inbox_event, enqueue_outbox, event_types, init_db_pool, next_code,
-    AppConfig, AppError, DomainEventEnvelope,
+    auth::{Actor, JwksVerifier}, claim_inbox_event, enqueue_outbox, event_types, init_db_pool,
+    next_code, AppConfig, AppError, DomainEventEnvelope,
 };
 use erp_domain::{
     assert_cancellable, assert_confirmable, compute_order_status, compute_shipment_status,
@@ -106,6 +107,7 @@ async fn main() {
         .route("/invoices", post(issue_invoice))
         .route("/invoices/:id", get(get_invoice))
         .merge(procurement::routes())
+        .merge(inventory::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 
     let internal_routes = Router::new()
@@ -682,6 +684,24 @@ async fn wms_goods_issue(
     .execute(&mut *tx)
     .await?;
 
+    let si_row: (String, String) = sqlx::query_as(
+        "SELECT warehouse_code, status FROM erp.shipment_instructions WHERE id = $1",
+    )
+    .bind(si_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    inventory::record_issue_fifo_lots(
+        &mut tx,
+        &si_row.0,
+        so_line.item_id,
+        &order.company_code,
+        qty,
+        "GOODS_ISSUE",
+        event.id,
+    )
+    .await?;
+
     let si_pairs: Vec<(Decimal, Decimal)> = sqlx::query_as(
         "SELECT instructed_qty, issued_qty FROM erp.shipment_instruction_lines WHERE shipment_instruction_id = $1",
     )
@@ -736,8 +756,12 @@ async fn get_invoice(
 
 async fn issue_invoice(
     State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
     Json(dto): Json<IssueInvoiceDto>,
 ) -> Result<(StatusCode, Json<InvoiceWithLines>), AppError> {
+    if let Some(Extension(a)) = actor {
+        a.require_any_role(&["erp:supervisor", "erp:admin"])?;
+    }
     let order: SalesOrder = sqlx::query_as("SELECT * FROM erp.sales_orders WHERE id = $1")
         .bind(dto.sales_order_id)
         .fetch_optional(&state.pool)
