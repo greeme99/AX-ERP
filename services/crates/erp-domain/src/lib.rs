@@ -3,6 +3,7 @@ pub mod engineering_scm;
 pub mod enterprise;
 pub mod finance;
 pub mod inventory;
+pub mod platform_ext;
 pub mod procurement;
 pub mod production;
 pub mod quality;

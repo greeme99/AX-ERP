@@ -3,6 +3,7 @@ mod engineering_scm;
 mod enterprise;
 mod finance;
 mod inventory;
+mod platform_ext;
 mod procurement;
 mod production;
 mod quality;
@@ -132,6 +133,7 @@ async fn main() {
         .merge(finance::routes())
         .merge(engineering_scm::routes())
         .merge(enterprise::routes())
+        .merge(platform_ext::routes())
         .merge(dashboard::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 
