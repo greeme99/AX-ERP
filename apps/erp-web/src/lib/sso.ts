@@ -4,6 +4,7 @@ const KC_ISSUER =
   "http://127.0.0.1:8081/realms/ax-enterprise";
 const KC_CLIENT_ID = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? "ax-platform-web";
 const TOKEN_KEY = "ax_erp_jwt";
+const REFRESH_KEY = "ax_erp_refresh_token";
 const VERIFIER_KEY = "ax_erp_pkce_verifier";
 
 function b64url(bytes: Uint8Array): string {
@@ -17,10 +18,40 @@ export function getStoredToken(): string {
   return sessionStorage.getItem(TOKEN_KEY) ?? "";
 }
 
-export function setStoredToken(token: string): void {
+export function setStoredToken(token: string, refreshToken?: string): void {
   if (typeof window === "undefined") return;
-  if (token) sessionStorage.setItem(TOKEN_KEY, token);
-  else sessionStorage.removeItem(TOKEN_KEY);
+  if (token) {
+    sessionStorage.setItem(TOKEN_KEY, token);
+    if (refreshToken) sessionStorage.setItem(REFRESH_KEY, refreshToken);
+  } else {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(REFRESH_KEY);
+  }
+}
+
+export async function refreshAccessToken(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const rt = sessionStorage.getItem(REFRESH_KEY);
+  if (!rt) return null;
+  const res = await fetch(`${KC_ISSUER}/protocol/openid-connect/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: KC_CLIENT_ID,
+      refresh_token: rt,
+    }),
+  });
+  if (!res.ok) {
+    setStoredToken("");
+    return null;
+  }
+  const data = (await res.json()) as { access_token?: string; refresh_token?: string };
+  if (data.access_token) {
+    setStoredToken(data.access_token, data.refresh_token);
+    return data.access_token;
+  }
+  return null;
 }
 
 export async function startPkceLogin(): Promise<void> {
@@ -62,11 +93,11 @@ export async function consumePkceCallback(): Promise<string | null> {
     }),
   });
   if (!res.ok) throw new Error(`SSO token exchange failed (HTTP ${res.status})`);
-  const data = (await res.json()) as { access_token?: string };
+  const data = (await res.json()) as { access_token?: string; refresh_token?: string };
   sessionStorage.removeItem(VERIFIER_KEY);
   window.history.replaceState({}, document.title, window.location.pathname);
   if (data.access_token) {
-    setStoredToken(data.access_token);
+    setStoredToken(data.access_token, data.refresh_token);
     return data.access_token;
   }
   return null;
