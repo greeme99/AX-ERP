@@ -48,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         .route("/mdm/snapshot", get(mdm_snapshot))
         .route("/items", get(list_items))
         .route("/warehouses", get(list_warehouses))
+        .route("/hr/summary", get(hr_summary))
 }
 
 async fn list_approvals(
@@ -512,4 +513,29 @@ async fn list_warehouses(State(state): State<AppState>) -> Result<Json<Value>, A
         })
         .collect();
     Ok(Json(json!(items)))
+}
+
+async fn hr_summary(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+    let emps: Vec<(String, String, Option<String>, Option<String>, Option<String>, String)> =
+        sqlx::query_as(
+            "SELECT emp_no, name, dept_code, position_title, email, status FROM hrp.employees ORDER BY emp_no LIMIT 200",
+        )
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+    let depts: Vec<(String, String, Option<String>, Option<i32>, bool)> = sqlx::query_as(
+        "SELECT dept_code, dept_name, parent_dept_code, current_headcount, is_active FROM hrp.departments ORDER BY dept_code LIMIT 100",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    Ok(Json(json!({
+        "employees": emps.into_iter().map(|(emp_no, name, dept_code, position_title, email, status)| {
+            json!({ "empNo": emp_no, "name": name, "deptCode": dept_code, "positionTitle": position_title, "email": email, "status": status })
+        }).collect::<Vec<_>>(),
+        "departments": depts.into_iter().map(|(dept_code, dept_name, parent_dept_code, headcount, is_active)| {
+            json!({ "deptCode": dept_code, "deptName": dept_name, "parentDeptCode": parent_dept_code, "headcount": headcount, "isActive": is_active })
+        }).collect::<Vec<_>>(),
+    })))
 }

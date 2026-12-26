@@ -129,6 +129,7 @@ export default function ErpShellPage() {
   const [csvStatus, setCsvStatus] = useState<string>("");
   const [bomItemA, setBomItemA] = useState<string>("");
   const [bomTreeA, setBomTreeA] = useState<any[]>([]);
+  const [hrSummary, setHrSummary] = useState<{ employees: any[]; departments: any[] }>({ employees: [], departments: [] });
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
   const [salesReturns, setSalesReturns] = useState<any[]>([]);
   const [pricePolicies, setPricePolicies] = useState<any[]>([]);
@@ -286,12 +287,14 @@ export default function ErpShellPage() {
         setSalesReturns(rma);
         setPurchaseOrders(po.items ?? []);
       } else if (nextTab === "hr") {
-        const [ap, snap] = await Promise.all([
+        const [ap, snap, hr] = await Promise.all([
           erpFetch<any[]>(`/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`, {}, activeToken),
           erpFetch<any>("/api/v1/mdm/snapshot", {}, activeToken),
+          erpFetch<{ employees: any[]; departments: any[] }>("/api/v1/hr/summary", {}, activeToken).catch(() => ({ employees: [], departments: [] })),
         ]);
         setApprovals(ap);
         setMdmSnap(snap);
+        setHrSummary(hr);
       } else if (nextTab === "system") {
         const [ap, ob, ib, snap, it, wh] = await Promise.all([
           erpFetch<any[]>(
@@ -2112,33 +2115,120 @@ export default function ErpShellPage() {
             </div>
           )}
 
-          {/* 확장 예정 표준 메뉴 안내 (EDI·금형/설비·전자세금계산서·성적서·인사/총무) */}
-          {!selectedObj && (
-            (tab === "sales" && subKey === "edi") ||
-            (tab === "production" && subKey === "equipment") ||
-            (tab === "quality" && subKey === "coa") ||
-            (tab === "finance" && subKey === "etax") ||
-            tab === "hr"
-          ) && (
-            <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-              <div className="flex items-center gap-2">
-                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-xs font-bold text-tabactive">
-                  {activeSub?.tcode ?? activeSub?.code}
-                </span>
-                <h2 className="text-base font-bold text-slate-900">{activeSub?.label}</h2>
-                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                  확장 구조 등록됨
-                </span>
+          {/* 남은 5개 영역 실데이터 연결 (EDI·금형/설비·성적서·전자세금계산서·인사/총무) */}
+          {!selectedObj && tab === "sales" && subKey === "edi" && (
+            <ListReport
+              title="EDI·고객포털 수신 모니터 (SD-009 · WE02)"
+              filterText={filterText}
+              onFilterChange={setFilterText}
+              rows={byFilter(salesOrders)}
+              rowKey={(r) => r.id}
+              emptyMessage={emptyText}
+              onExportCsv={() => downloadCsv("edi-orders.csv", ["수주번호", "채널", "참조번호", "상태"], salesOrders.map((r) => [r.orderNo, r.channel ?? "B2B_CRM", r.channelRefNo ?? "", r.status]))}
+              columns={[
+                { key: "no", header: "수주번호", render: (r) => r.orderNo },
+                { key: "ch", header: "수신채널", render: (r) => r.channel ?? "B2B_CRM" },
+                { key: "ref", header: "외부참조번호", render: (r) => r.channelRefNo ?? r.customerPoNo ?? "-" },
+                { key: "st", header: "처리상태", render: (r) => r.status },
+              ]}
+            />
+          )}
+          {!selectedObj && tab === "production" && subKey === "equipment" && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">진행/완료 작업지시</div><div className="mt-1 text-2xl font-bold tabular-nums">{prodOrders.length}건</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">설계변경(ECO/ECR)</div><div className="mt-1 text-2xl font-bold tabular-nums">{ecoRows.length}건</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">등록 창고/라인</div><div className="mt-1 text-2xl font-bold tabular-nums">{warehousesRef.length}개</div></div>
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                현재 메뉴·권한·T-Code 레지스트리에 표준 화면으로 편성되었습니다. 백엔드 도메인 API 및 외부 연계(예: EDI 거래처 확정, 국세청 전자세금계산서, HR/자산 원장) 확정 시 동일 화면에 즉시 연결됩니다.
-              </p>
-              {tab === "hr" && profile && (
-                <div className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                  현재 SSO 로그인 계정 — <strong>{profile.name}</strong> (역할: <strong>{profile.role}</strong> · 법인: <strong>{companyCode}</strong> · 사업장: <strong>{plantCode}</strong>)
+              <ListReport title="금형·설비 연계 작업지시 (PP-009 · IE03)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(prodOrders)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "오더번호", render: (r) => r.orderNo }, { key: "st", header: "상태", render: (r) => r.status }, { key: "p", header: "계획", align: "right", render: (r) => r.plannedQty }, { key: "c", header: "양품", align: "right", render: (r) => r.completedQty }]} />
+            </div>
+          )}
+          {!selectedObj && tab === "quality" && subKey === "coa" && (
+            <ListReport
+              title="성적서 발행 (CoA/CoC · QM-008 · QC21)"
+              filterText={filterText}
+              onFilterChange={setFilterText}
+              rows={byFilter(inspections.filter((r) => r.verdict === "PASS"))}
+              rowKey={(r) => r.id}
+              emptyMessage={emptyText}
+              columns={[
+                { key: "no", header: "검사번호", render: (r) => r.inspectionNo },
+                { key: "t", header: "유형", render: (r) => r.inspectionType },
+                { key: "lot", header: "LOT", render: (r) => r.lotNo ?? "-" },
+                { key: "act", header: "발행", render: () => <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">CoA 성적서 인쇄</button> },
+              ]}
+            />
+          )}
+          {!selectedObj && tab === "finance" && subKey === "etax" && (
+            <div className="space-y-4">
+              {vatSummary && (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">과세 매출세액 ({vatSummary.taxRegime})</div><div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.outputVatAmount}</div></div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">매입세액</div><div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.inputVatAmount}</div></div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">납부 예상세액</div><div className="mt-1 text-xl font-bold tabular-nums text-tabactive">{vatSummary.netVatPayable}</div></div>
                 </div>
               )}
+              <ListReport
+                title="전자세금계산서 발행 대상 (FI-006 · ZTAX)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter([...arEntries.map((r) => ({ ...r, docKind: "매출(AR)" })), ...apEntries.map((r) => ({ ...r, docKind: "매입(AP)" }))])}
+                rowKey={(r) => `${r.docKind}-${r.id}`}
+                emptyMessage={emptyText}
+                columns={[
+                  { key: "k", header: "구분", render: (r) => r.docKind },
+                  { key: "id", header: "참조 ID", render: (r) => String(r.id).slice(0, 8) },
+                  { key: "amt", header: "금액", align: "right", render: (r) => Number(r.amount ?? 0).toLocaleString("ko-KR") },
+                  { key: "st", header: "상태", render: (r) => r.status },
+                  { key: "act", header: "발행", render: () => <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">내역 인쇄</button> },
+                ]}
+              />
             </div>
+          )}
+          {!selectedObj && tab === "hr" && (
+            subKey === "org" ? (
+              <ListReport
+                title="조직·부서 현황 (HR-003 · PPOME)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(hrSummary.departments)}
+                rowKey={(r) => r.deptCode}
+                emptyMessage={emptyText}
+                onExportCsv={() => downloadCsv("departments.csv", ["부서코드", "부서명", "상위부서", "인원"], hrSummary.departments.map((d) => [d.deptCode, d.deptName, d.parentDeptCode ?? "", d.headcount ?? 0]))}
+                columns={[
+                  { key: "c", header: "부서코드", render: (r) => r.deptCode },
+                  { key: "n", header: "부서명", render: (r) => r.deptName },
+                  { key: "p", header: "상위부서", render: (r) => r.parentDeptCode ?? "-" },
+                  { key: "h", header: "현원", align: "right", render: (r) => r.headcount ?? 0 },
+                ]}
+              />
+            ) : (
+              <div className="space-y-4">
+                {profile && (
+                  <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700 shadow-sm">
+                    현재 SSO 로그인 계정 — <strong>{profile.name}</strong> (역할: <strong>{profile.role}</strong> · 법인: <strong>{companyCode}</strong> · 사업장: <strong>{plantCode}</strong>)
+                  </div>
+                )}
+                <ListReport
+                  title={`${activeSub?.label ?? "인사기초"} (${activeSub?.code ?? "HR-001"})`}
+                  filterText={filterText}
+                  onFilterChange={setFilterText}
+                  rows={byFilter(hrSummary.employees)}
+                  rowKey={(r) => r.empNo}
+                  emptyMessage={emptyText}
+                  onExportCsv={() => downloadCsv("employees.csv", ["사번", "성명", "부서", "직책", "이메일", "상태"], hrSummary.employees.map((e) => [e.empNo, e.name, e.deptCode ?? "", e.positionTitle ?? "", e.email ?? "", e.status]))}
+                  columns={[
+                    { key: "no", header: "사번", render: (r) => r.empNo },
+                    { key: "n", header: "성명", render: (r) => r.name },
+                    { key: "d", header: "부서", render: (r) => r.deptCode ?? "-" },
+                    { key: "t", header: "직책", render: (r) => r.positionTitle ?? "-" },
+                    { key: "e", header: "이메일", render: (r) => r.email ?? "-" },
+                    { key: "st", header: "상태", render: (r) => r.status },
+                    ...(subKey === "certs" ? [{ key: "act", header: "증명서", render: () => <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700">증명서 인쇄</button> }] : []),
+                  ]}
+                />
+              </div>
+            )
           )}
         </main>
       </div>
