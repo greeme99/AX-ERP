@@ -113,6 +113,7 @@ export default function ErpShellPage() {
   const profile = token ? readJwtProfile(token) : null;
 
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
+  const [channelFilter, setChannelFilter] = useState<string>("ALL");
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
   const [salesReturns, setSalesReturns] = useState<any[]>([]);
   const [pricePolicies, setPricePolicies] = useState<any[]>([]);
@@ -1023,41 +1024,100 @@ export default function ErpShellPage() {
 
           {/* 2. 영업·수주 */}
           {!selectedObj && tab === "sales" && subKey === "orders" && (
-            <ListReport
-              title="수주 목록 (SD-001)"
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(salesOrders)}
-              rowKey={(r) => r.id}
-              onSelectRow={(r) => setSelectedObj({ title: r.orderNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
-              emptyMessage={emptyText}
-              onExportCsv={() =>
-                downloadCsv("sales-orders.csv", ["수주번호", "법인", "상태", "통화"], salesOrders.map((r) => [r.orderNo, r.companyCode, r.status, r.currency]))
-              }
-              columns={[
-                { key: "no", header: "수주번호", render: (r) => r.orderNo },
-                { key: "cc", header: "법인", render: (r) => r.companyCode },
-                { key: "st", header: "상태", render: (r) => <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">{r.status}</span> },
-                { key: "cur", header: "통화", render: (r) => r.currency },
-                {
-                  key: "act",
-                  header: "액션",
-                  render: (r) => (
-                    <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-                      {r.status === "DRAFT" && (
-                        <>
-                          <button type="button" onClick={() => void runAction("수주 확정", `/api/v1/sales-orders/${r.id}/confirm`, { warehouseCode: "WH-01" })} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">확정</button>
-                          <button type="button" onClick={() => void runAction("수주 취소", `/api/v1/sales-orders/${r.id}/cancel`)} className="rounded bg-slate-200 px-2 py-1 text-[11px] text-slate-700">취소</button>
-                        </>
-                      )}
-                      {r.status === "ISSUED" && (
-                        <button type="button" onClick={() => void runAction("송장 청구", `/api/v1/invoices`, { salesOrderId: r.id })} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">청구</button>
-                      )}
-                    </div>
-                  ),
-                },
-              ]}
-            />
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
+                <span className="mr-1 text-xs font-bold text-slate-600">주문 채널</span>
+                {[
+                  { key: "ALL", label: "전체" },
+                  { key: "B2B_CRM", label: "B2B (CRM)" },
+                  { key: "B2B_PRM", label: "B2B (PRM)" },
+                  { key: "B2C", label: "B2C" },
+                  { key: "ONLINE", label: "온라인" },
+                  { key: "D2C", label: "D2C" },
+                ].map((ch) => (
+                  <button
+                    key={ch.key}
+                    type="button"
+                    onClick={() => setChannelFilter(ch.key)}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                      channelFilter === ch.key
+                        ? "bg-tabactive text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {ch.label}
+                    {ch.key !== "ALL" && (
+                      <span className="ml-1 opacity-75">
+                        {salesOrders.filter((r) => (r.channel ?? "B2B_CRM") === ch.key).length}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              <ListReport
+                title="수주 목록 (SD-001 · 전채널 통합)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(
+                  channelFilter === "ALL"
+                    ? salesOrders
+                    : salesOrders.filter((r) => (r.channel ?? "B2B_CRM") === channelFilter),
+                )}
+                rowKey={(r) => r.id}
+                onSelectRow={(r) => setSelectedObj({ title: r.orderNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
+                emptyMessage={emptyText}
+                onExportCsv={() =>
+                  downloadCsv(
+                    "sales-orders.csv",
+                    ["수주번호", "채널", "채널참조번호", "법인", "상태", "통화"],
+                    salesOrders.map((r) => [r.orderNo, r.channel ?? "B2B_CRM", r.channelRefNo ?? "", r.companyCode, r.status, r.currency]),
+                  )
+                }
+                columns={[
+                  { key: "no", header: "수주번호", render: (r) => r.orderNo },
+                  {
+                    key: "ch",
+                    header: "채널",
+                    render: (r) => {
+                      const ch = r.channel ?? "B2B_CRM";
+                      const badge: Record<string, string> = {
+                        B2B_CRM: "bg-indigo-100 text-indigo-800",
+                        B2B_PRM: "bg-violet-100 text-violet-800",
+                        B2C: "bg-emerald-100 text-emerald-800",
+                        ONLINE: "bg-sky-100 text-sky-800",
+                        D2C: "bg-amber-100 text-amber-800",
+                      };
+                      return (
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge[ch] ?? "bg-slate-100 text-slate-700"}`}>
+                          {ch}
+                        </span>
+                      );
+                    },
+                  },
+                  { key: "ref", header: "채널참조", render: (r) => r.channelRefNo ?? r.customerPoNo ?? "-" },
+                  { key: "cc", header: "법인", render: (r) => r.companyCode },
+                  { key: "st", header: "상태", render: (r) => <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">{r.status}</span> },
+                  { key: "cur", header: "통화", render: (r) => r.currency },
+                  {
+                    key: "act",
+                    header: "액션",
+                    render: (r) => (
+                      <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+                        {r.status === "DRAFT" && (
+                          <>
+                            <button type="button" onClick={() => void runAction("수주 확정", `/api/v1/sales-orders/${r.id}/confirm`, { warehouseCode: "WH-01" })} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">확정</button>
+                            <button type="button" onClick={() => void runAction("수주 취소", `/api/v1/sales-orders/${r.id}/cancel`)} className="rounded bg-slate-200 px-2 py-1 text-[11px] text-slate-700">취소</button>
+                          </>
+                        )}
+                        {r.status === "ISSUED" && (
+                          <button type="button" onClick={() => void runAction("송장 청구", `/api/v1/invoices`, { salesOrderId: r.id })} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">청구</button>
+                        )}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </div>
           )}
           {!selectedObj && tab === "sales" && subKey === "quotes" && (
             <ListReport title="견적 목록 (SD-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesQuotes)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("quotes.csv", ["견적번호", "금액", "상태"], salesQuotes.map((r) => [r.quoteNo, r.totalAmount, r.status]))} columns={[{ key: "no", header: "견적번호", render: (r) => r.quoteNo }, { key: "amt", header: "금액", align: "right", render: (r) => r.totalAmount }, { key: "st", header: "상태", render: (r) => r.status }]} />

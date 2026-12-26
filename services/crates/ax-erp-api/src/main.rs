@@ -68,6 +68,7 @@ struct ListCustomersQuery {
 #[derive(Debug, Deserialize)]
 struct ListSalesOrdersQuery {
     status: Option<String>,
+    channel: Option<String>,
     page: Option<i64>,
     size: Option<i64>,
 }
@@ -363,46 +364,35 @@ async fn list_sales_orders(
     let size = query.size.unwrap_or(50).clamp(1, 200);
     let offset = (page - 1) * size;
 
-    let (items, total) = match query.status {
-        Some(ref st) if !st.trim().is_empty() => {
-            let items: Vec<SalesOrder> = sqlx::query_as(
-                r#"
-                SELECT * FROM erp.sales_orders
-                WHERE status = $1
-                ORDER BY created_at DESC
-                LIMIT $2 OFFSET $3
-                "#,
-            )
-            .bind(st)
-            .bind(size)
-            .bind(offset)
-            .fetch_all(&state.pool)
-            .await?;
-            let (total,): (i64,) =
-                sqlx::query_as("SELECT COUNT(*) FROM erp.sales_orders WHERE status = $1")
-                    .bind(st)
-                    .fetch_one(&state.pool)
-                    .await?;
-            (items, total)
-        }
-        _ => {
-            let items: Vec<SalesOrder> = sqlx::query_as(
-                r#"
-                SELECT * FROM erp.sales_orders
-                ORDER BY created_at DESC
-                LIMIT $1 OFFSET $2
-                "#,
-            )
-            .bind(size)
-            .bind(offset)
-            .fetch_all(&state.pool)
-            .await?;
-            let (total,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM erp.sales_orders")
-                .fetch_one(&state.pool)
-                .await?;
-            (items, total)
-        }
-    };
+    let status_filter = query.status.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let channel_filter = query.channel.as_deref().map(str::trim).filter(|s| !s.is_empty());
+
+    let items: Vec<SalesOrder> = sqlx::query_as(
+        r#"
+        SELECT * FROM erp.sales_orders
+        WHERE ($1::text IS NULL OR status = $1)
+          AND ($2::text IS NULL OR channel = $2)
+        ORDER BY created_at DESC
+        LIMIT $3 OFFSET $4
+        "#,
+    )
+    .bind(status_filter)
+    .bind(channel_filter)
+    .bind(size)
+    .bind(offset)
+    .fetch_all(&state.pool)
+    .await?;
+    let (total,): (i64,) = sqlx::query_as(
+        r#"
+        SELECT COUNT(*) FROM erp.sales_orders
+        WHERE ($1::text IS NULL OR status = $1)
+          AND ($2::text IS NULL OR channel = $2)
+        "#,
+    )
+    .bind(status_filter)
+    .bind(channel_filter)
+    .fetch_one(&state.pool)
+    .await?;
 
     Ok(Json(PaginatedResponse {
         items,
@@ -435,13 +425,28 @@ async fn create_sales_order(
     let order_no = next_code(&state.pool, "SALES_ORDER").await?;
     let order_id = Uuid::now_v7();
     let currency = dto.currency.unwrap_or(customer.currency);
+    let channel = dto
+        .channel
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("B2B_CRM")
+        .to_uppercase();
+    if !matches!(
+        channel.as_str(),
+        "B2B_CRM" | "B2B_PRM" | "B2C" | "ONLINE" | "D2C"
+    ) {
+        return Err(AppError::bad_request(
+            "허용되지 않은 주문 채널입니다 (B2B_CRM, B2B_PRM, B2C, ONLINE, D2C)",
+        ));
+    }
 
     let mut tx = state.pool.begin().await?;
     let order: SalesOrder = sqlx::query_as(
         r#"
         INSERT INTO erp.sales_orders
-            (id, order_no, customer_id, customer_po_no, company_code, currency, requested_delivery_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+            (id, order_no, customer_id, customer_po_no, company_code, currency, channel, channel_ref_no, requested_delivery_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING *
         "#,
     )
@@ -451,6 +456,8 @@ async fn create_sales_order(
     .bind(dto.customer_po_no)
     .bind(dto.company_code)
     .bind(currency)
+    .bind(channel)
+    .bind(dto.channel_ref_no)
     .bind(dto.requested_delivery_at)
     .fetch_one(&mut *tx)
     .await?;

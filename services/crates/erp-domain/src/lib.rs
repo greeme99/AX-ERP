@@ -103,6 +103,8 @@ pub struct SalesOrder {
     pub company_code: String,
     pub currency: String,
     pub status: String,
+    pub channel: String,
+    pub channel_ref_no: Option<String>,
     pub requested_delivery_at: Option<DateTime<Utc>>,
     pub ordered_at: Option<DateTime<Utc>>,
     pub version: i32,
@@ -151,6 +153,8 @@ pub struct CreateSalesOrderDto {
     pub customer_po_no: Option<String>,
     pub company_code: String,
     pub currency: Option<String>,
+    pub channel: Option<String>,
+    pub channel_ref_no: Option<String>,
     pub requested_delivery_at: Option<DateTime<Utc>>,
     pub lines: Vec<CreateSalesOrderLineDto>,
 }
