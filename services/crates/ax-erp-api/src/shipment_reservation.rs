@@ -6,7 +6,8 @@ use axum::{
     Json, Router,
 };
 use chrono::{Duration, Utc};
-use erp_core::{auth::Actor, AppError};
+use erp_core::{auth::Actor, enqueue_outbox, event_types, AppError};
+use erp_domain::{ShipmentLotReservationAllocationEvidence, ShipmentLotReservationEvidencePayload};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
@@ -79,6 +80,7 @@ struct Header {
     request_id: Uuid,
     shipment_instruction_line_id: Uuid,
     item_id: Uuid,
+    warehouse_id: Option<Uuid>,
     warehouse_code: String,
     uom: String,
     requested_qty: Decimal,
@@ -107,6 +109,7 @@ struct ReservationView {
     request_id: Uuid,
     shipment_instruction_line_id: Uuid,
     item_id: Uuid,
+    warehouse_id: Option<Uuid>,
     warehouse_code: String,
     uom: String,
     requested_qty: Decimal,
@@ -120,7 +123,7 @@ struct ReservationView {
 
 async fn load_reservation(pool: &PgPool, id: Uuid) -> Result<ReservationView, AppError> {
     let h: Header = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
                   resolution_evidence_ref
            FROM erp.shipment_line_lot_reservations WHERE id = $1"#,
@@ -142,6 +145,7 @@ async fn load_reservation(pool: &PgPool, id: Uuid) -> Result<ReservationView, Ap
         request_id: h.request_id,
         shipment_instruction_line_id: h.shipment_instruction_line_id,
         item_id: h.item_id,
+        warehouse_id: h.warehouse_id,
         warehouse_code: h.warehouse_code,
         uom: h.uom,
         requested_qty: h.requested_qty,
@@ -203,8 +207,8 @@ async fn create_reservation(
         return Ok(Json(load_reservation(&state.pool, id).await?));
     }
 
-    let line: Option<(Uuid, Decimal, Decimal, String, String, String, String)> = sqlx::query_as(
-        r#"SELECT sil.item_id, sil.instructed_qty, sil.issued_qty, sil.uom,
+    let line: Option<(Uuid, Uuid, Decimal, Decimal, String, String, String, String)> = sqlx::query_as(
+        r#"SELECT si.id, sil.item_id, sil.instructed_qty, sil.issued_qty, sil.uom,
                   si.warehouse_code, si.status, so.company_code
            FROM erp.shipment_instruction_lines sil
            JOIN erp.shipment_instructions si ON si.id = sil.shipment_instruction_id
@@ -215,7 +219,7 @@ async fn create_reservation(
     .bind(line_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((item_id, instructed_qty, issued_qty, line_uom, warehouse_code, si_status, company_code)) = line else {
+    let Some((shipment_instruction_id, item_id, instructed_qty, issued_qty, line_uom, warehouse_code, si_status, company_code)) = line else {
         return Err(AppError::not_found("출하지시 라인을 찾을 수 없습니다"));
     };
     if si_status == "CANCELLED" || si_status == "COMPLETED" {
@@ -237,14 +241,14 @@ async fn create_reservation(
     if item_status != "ACTIVE" || item_company != company_code || base_uom.trim().to_ascii_uppercase() != uom {
         return Err(AppError::conflict("Item master mismatch", "출하지시 품목의 활성 상태, 회사 또는 ERP 기본 UOM이 일치하지 않습니다"));
     }
-    let warehouse_master: Option<(String, String)> = sqlx::query_as(
-        "SELECT company_code, status FROM erp.warehouse_references WHERE warehouse_code=$1 AND company_code=$2",
+    let warehouse_master: Option<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT warehouse_id, company_code, status FROM erp.warehouse_references WHERE warehouse_code=$1 AND company_code=$2",
     )
     .bind(&warehouse_code)
     .bind(&company_code)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((warehouse_company, warehouse_status)) = warehouse_master else {
+    let Some((warehouse_id, warehouse_company, warehouse_status)) = warehouse_master else {
         return Err(AppError::conflict("Warehouse master missing", "출하지시 창고의 ERP 기준정보가 없습니다"));
     };
     if warehouse_status != "ACTIVE" || warehouse_company != company_code {
