@@ -5,8 +5,10 @@ import base64
 import json
 from concurrent.futures import ThreadPoolExecutor
 import os
+import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -91,6 +93,68 @@ def start_mock_servers(jwks_doc: dict):
     return server, port, relayed_events
 
 
+
+def start_mtls_mes_server(temp_dir: str):
+    """Create an ephemeral synthetic CA and SPIFFE client identity; never persist credentials."""
+    ca_key = os.path.join(temp_dir, "ca.key")
+    ca_cert = os.path.join(temp_dir, "ca.pem")
+    server_key = os.path.join(temp_dir, "server.key")
+    server_csr = os.path.join(temp_dir, "server.csr")
+    server_cert = os.path.join(temp_dir, "server.pem")
+    client_key = os.path.join(temp_dir, "client.key")
+    client_csr = os.path.join(temp_dir, "client.csr")
+    client_cert = os.path.join(temp_dir, "client.pem")
+    identity_file = os.path.join(temp_dir, "client-identity.pem")
+    server_ext = os.path.join(temp_dir, "server.ext")
+    client_ext = os.path.join(temp_dir, "client.ext")
+
+    def openssl(*args):
+        subprocess.run(["openssl", *args], check=True, capture_output=True, text=True)
+
+    openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", ca_key,
+            "-out", ca_cert, "-days", "1", "-subj", "/CN=AX-P64-Synthetic-CA")
+    openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", server_key,
+            "-out", server_csr, "-subj", "/CN=localhost")
+    Path(server_ext).write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\\nextendedKeyUsage=serverAuth\\n")
+    openssl("x509", "-req", "-in", server_csr, "-CA", ca_cert, "-CAkey", ca_key,
+            "-CAcreateserial", "-out", server_cert, "-days", "1", "-extfile", server_ext)
+    openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", client_key,
+            "-out", client_csr, "-subj", "/CN=ax-erp-shipment-instruction")
+    Path(client_ext).write_text("subjectAltName=URI:spiffe://ax-erp/shipment-instruction\\nextendedKeyUsage=clientAuth\\n")
+    openssl("x509", "-req", "-in", client_csr, "-CA", ca_cert, "-CAkey", ca_key,
+            "-CAcreateserial", "-out", client_cert, "-days", "1", "-extfile", client_ext)
+    Path(identity_file).write_bytes(Path(client_cert).read_bytes() + Path(client_key).read_bytes())
+
+    received = []
+
+    class MesHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.path != "/internal/erp/shipment-instruction-issued":
+                self.send_response(404)
+                self.end_headers()
+                return
+            peer = self.connection.getpeercert()
+            uris = [value for kind, value in peer.get("subjectAltName", ()) if kind == "URI"]
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            received.append({"uris": uris, "body": body})
+            # Force a retry once to prove the producer retries the same CloudEvent identity and content.
+            self.send_response(503 if len(received) == 1 else 204)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), MesHandler)
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(server_cert, server_key)
+    context.load_verify_locations(cafile=ca_cert)
+    context.verify_mode = ssl.CERT_REQUIRED
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, server.server_address[1], ca_cert, identity_file, received
+
 def http_json(method: str, url: str, payload=None, headers=None):
     hdrs = {"Accept": "application/json"}
     if headers:
@@ -170,8 +234,11 @@ def main() -> int:
         ]
     }
     mock_server, mock_port, relayed_events = start_mock_servers(jwks_doc)
+    tls_tmp = tempfile.TemporaryDirectory(prefix="ax-p64-mtls-")
+    mes_server, mes_port, mes_ca_file, mes_identity_file, mes_events = start_mtls_mes_server(tls_tmp.name)
     issuer = f"http://127.0.0.1:{mock_port}/realms/ax-enterprise"
     wms_relay_url = f"http://127.0.0.1:{mock_port}/wms-relay"
+    mes_relay_url = f"https://localhost:{mes_port}/internal/erp/shipment-instruction-issued"
 
     now = datetime.now(timezone.utc)
     admin_jwt = sign_rs256_jwt(private_key, {
@@ -199,6 +266,9 @@ def main() -> int:
         "KEYCLOAK_AUDIENCE": AUDIENCE,
         "INTERNAL_EVENT_SECRET": INTERNAL_SECRET,
         "WMS_SHIPMENT_INSTRUCTION_URL": wms_relay_url,
+        "MES_SHIPMENT_INSTRUCTION_URL": mes_relay_url,
+        "MES_SHIPMENT_INSTRUCTION_MTLS_IDENTITY_FILE": mes_identity_file,
+        "MES_SHIPMENT_INSTRUCTION_MTLS_CA_FILE": mes_ca_file,
         "OUTBOX_POLL_MS": "200",
         "RUST_LOG": "ax_erp_api=warn,ax_erp_worker=warn",
     })
@@ -341,6 +411,29 @@ def main() -> int:
         check("Reservation rejects inactive ERP warehouse master", code == 409, f"got {code}")
         psql_exec(f"UPDATE erp.warehouse_references SET status='ACTIVE' WHERE warehouse_code='{wh_code}'")
 
+        # Reservation and its evidence outbox event share one DB transaction. Force outbox
+        # insertion to fail and verify neither row survives the rollback.
+        failed_request_id = str(uuid.uuid4())
+        psql_exec("""
+            CREATE FUNCTION e2e_fail_p64_reservation_outbox() RETURNS trigger LANGUAGE plpgsql AS $
+            BEGIN
+              IF NEW.type = 'com.ax.erp.shipment-lot-reservation.created.v1' THEN
+                RAISE EXCEPTION 'synthetic P64 outbox insert failure';
+              END IF;
+              RETURN NEW;
+            END $;
+            CREATE TRIGGER e2e_fail_p64_reservation_outbox
+              BEFORE INSERT ON erp.outbox FOR EACH ROW EXECUTE FUNCTION e2e_fail_p64_reservation_outbox();
+        """)
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": failed_request_id, "quantity": "1", "uom": "EA",
+        }, auth_headers)
+        psql_exec("DROP TRIGGER e2e_fail_p64_reservation_outbox ON erp.outbox; DROP FUNCTION e2e_fail_p64_reservation_outbox();")
+        check("Reservation/outbox insert failure rolls both rows back", code == 500
+              and psql_scalar(f"SELECT COUNT(*) FROM erp.shipment_line_lot_reservations WHERE request_id='{failed_request_id}'") == "0"
+              and psql_scalar(f"SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' AND payload->>'requestId'='{failed_request_id}'") == "0",
+              f"status={code}")
+
         reservation_request_id = str(uuid.uuid4())
         reserve_payload = {"requestId": reservation_request_id, "quantity": "10", "uom": "EA"}
         with ThreadPoolExecutor(max_workers=2) as executor:
@@ -357,13 +450,38 @@ def main() -> int:
               and [Decimal(str(a["reservedQty"])) for a in reservation["allocations"]] == [Decimal("4"), Decimal("6")],
               f"{code} {reserve_results}")
         reservation_id = reservation["reservationId"]
+        evidence_count_sql = (
+            "SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' "
+            f"AND payload->>'requestId'='{reservation_request_id}'"
+        )
+        evidence = json.loads(psql_scalar(
+            "SELECT payload::text FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' "
+            f"AND payload->>'requestId'='{reservation_request_id}'"
+        ))
+        check("FIFO allocation evidence contains immutable ERP line, reservation, WMS warehouse and LOT keys",
+              evidence["shipmentInstructionLineId"] == si_line_id
+              and evidence["reservationId"] == reservation_id
+              and evidence["requestId"] == reservation_request_id
+              and evidence["itemId"] == item_id
+              and evidence["warehouseId"] == wh_id
+              and evidence["warehouseCode"] == wh_code
+              and evidence["companyCode"] == "AX01"
+              and evidence["uom"] == "EA"
+              and Decimal(evidence["requestedQty"]) == Decimal("10")
+              and [Decimal(a["reservedQty"]) for a in evidence["allocations"]] == [Decimal("4"), Decimal("6")]
+              and evidence["allocations"][0]["lotNo"] == "LOT-E2E-001"
+              and evidence["allocations"][1]["lotNo"] == "LOT-E2E-002",
+              json.dumps(evidence))
+        check("Concurrent duplicate and identical replay create only one reservation evidence event",
+              psql_scalar(evidence_count_sql) == "1", psql_scalar(evidence_count_sql))
 
         code, replay_reservation = http_json("POST", reservation_path, {
             "requestId": reservation_request_id, "quantity": "10", "uom": "EA",
         }, auth_headers)
         check("Same reservation request replays same immutable IDs", code == 200
               and replay_reservation["reservationId"] == reservation_id
-              and [a["allocationId"] for a in replay_reservation["allocations"]] == [a["allocationId"] for a in reservation["allocations"]],
+              and [a["allocationId"] for a in replay_reservation["allocations"]] == [a["allocationId"] for a in reservation["allocations"]]
+              and psql_scalar(evidence_count_sql) == "1",
               f"{code} {replay_reservation}")
         code, _ = http_json("POST", reservation_path, {
             "requestId": reservation_request_id, "quantity": "9", "uom": "EA",
@@ -452,18 +570,48 @@ def main() -> int:
         deadline = time.time() + 10.0
         unpublished = "99"
         while time.time() < deadline:
-            unpublished = psql_scalar("SELECT COUNT(*) FROM erp.outbox WHERE published_at IS NULL;")
-            if unpublished == "0" and len(relayed_events) >= 1:
+            unpublished = psql_scalar(
+                "SELECT COUNT(*) FROM erp.outbox WHERE published_at IS NULL "
+                "AND type <> 'com.ax.erp.shipment-lot-reservation.created.v1';"
+            )
+            mes_pending = psql_scalar(
+                "SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-instruction.issued.v1' "
+                "AND mes_published_at IS NULL;"
+            )
+            if unpublished == "0" and mes_pending == "0" and len(relayed_events) >= 1 and len(mes_events) >= 2:
                 break
             time.sleep(0.2)
         check("Outbox worker drained all events (published_at set)", unpublished == "0", f"unpublished={unpublished}")
         check(
-            "Outbox worker relayed shipment-instruction.issued with secret",
-            any(e["secret"] == INTERNAL_SECRET and e["body"]["type"] == "erp.shipment-instruction.issued" for e in relayed_events),
+            "Legacy WMS relay receives the canonical versioned instruction contract",
+            any(e["secret"] == INTERNAL_SECRET and e["body"]["type"] == "com.ax.erp.shipment-instruction.issued.v1"
+                and e["body"]["specversion"] == "1.0" and e["body"]["datacontenttype"] == "application/json"
+                and e["body"]["source"] == "/domains/erp" for e in relayed_events),
             str(relayed_events),
         )
+        delivered = [e for e in mes_events if e["uris"] == ["spiffe://ax-erp/shipment-instruction"]]
+        check("ERP MES relay uses verified mTLS service identity and exact P63 route",
+              len(delivered) >= 2, f"received={len(delivered)}")
+        check("MES retry keeps identical event id and canonical payload after a 503",
+              len(delivered) >= 2 and delivered[0]["body"] == delivered[1]["body"]
+              and delivered[0]["body"]["specversion"] == "1.0"
+              and delivered[0]["body"]["type"] == "com.ax.erp.shipment-instruction.issued.v1"
+              and delivered[0]["body"]["source"] == "/domains/erp"
+              and delivered[0]["body"]["datacontenttype"] == "application/json",
+              str([e["body"] for e in delivered[:2]]))
+        check("MES outbox acknowledgement is recorded independently from WMS delivery",
+              psql_scalar(
+                  "SELECT (mes_attempts >= 2 AND mes_published_at IS NOT NULL)::text "
+                  "FROM erp.outbox WHERE type='com.ax.erp.shipment-instruction.issued.v1' LIMIT 1"
+              ) == "true", "MES delivery marker")
+        check("Reservation evidence remains pending until a dedicated MES evidence receiver exists",
+              psql_scalar(evidence_count_sql) == "1"
+              and psql_scalar(
+                  "SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' "
+                  "AND mes_published_at IS NULL"
+              ) == "1", "evidence intentionally parked; no unsupported receiver acknowledgement")
 
-        print("ALL FULL-LOOP O2C + MM + LOT/FIFO + RBAC + WORKER RELAY E2E CHECKS PASSED")
+        print("ALL FULL-LOOP O2C + MM + LOT/FIFO + RBAC + CANONICAL OUTBOX + MES mTLS RETRY E2E CHECKS PASSED")
         return 0
     finally:
         for p in (unconfigured_api_proc, worker_proc, api_proc):
@@ -475,6 +623,8 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 p.kill()
         mock_server.shutdown()
+        mes_server.shutdown()
+        tls_tmp.cleanup()
 
 
 if __name__ == "__main__":
