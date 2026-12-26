@@ -100,6 +100,20 @@ pub struct InventoryDashboard {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TrendPoint {
+    pub period: String,
+    pub value: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardTrends {
+    pub sales_trend: Vec<TrendPoint>,
+    pub inventory_movement_trend: Vec<TrendPoint>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CopilotBriefing {
     pub mode: String,
     pub summary: String,

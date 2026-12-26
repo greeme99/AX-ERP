@@ -71,12 +71,13 @@
     }
 
     try {
-      const [exec, scm, prod, inv, brief] = await Promise.all([
+      const [exec, scm, prod, inv, brief, trends] = await Promise.all([
         apiFetch("/api/v1/dashboard/executive"),
         apiFetch("/api/v1/dashboard/scm-control-tower"),
         apiFetch("/api/v1/dashboard/production-control-tower"),
         apiFetch("/api/v1/dashboard/inventory"),
         apiFetch("/api/v1/copilot/briefing"),
+        apiFetch("/api/v1/dashboard/trends"),
       ]);
 
       renderKpis("execKpis", [
@@ -90,6 +91,25 @@
         { label: "품질 합격률", value: fmt(exec.qualityPassRatePct, "%"), tone: "ok" },
         { label: "미완료 CAPA", value: fmt(exec.openCapaCount, "건"), tone: exec.openCapaCount > 0 ? "warn" : "" },
       ]);
+
+      const renderTrend = (elId, rows) => {
+        const el = $(elId);
+        if (!rows || !rows.length) {
+          el.innerHTML = `<span style="color:#94a3b8;font-size:13px">표시할 시계열 데이터가 없습니다.</span>`;
+          return;
+        }
+        const maxAbs = Math.max(1, ...rows.map((r) => Math.abs(Number(r.value) || 0)));
+        el.innerHTML = rows
+          .map((r) => {
+            const val = Number(r.value) || 0;
+            const pct = (Math.abs(val) / maxAbs) * 100;
+            const color = val < 0 ? "#ef4444" : "#38bdf8";
+            return `<div class="bar-row"><span>${r.period}</span><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color}"></div></div><span>${fmt(val)}</span></div>`;
+          })
+          .join("");
+      };
+      renderTrend("salesTrendBars", trends.salesTrend);
+      renderTrend("invTrendBars", trends.inventoryMovementTrend);
 
       const riskTone = scm.riskLevel === "HIGH" ? "danger" : scm.riskLevel === "MEDIUM" ? "warn" : "ok";
       renderKpis("scmKpis", [

@@ -9,8 +9,8 @@ use erp_core::AppError;
 use erp_domain::{
     dashboard::{
         classify_copilot_intent, compute_pass_rate_pct, compute_quality_rate_pct, CopilotAnswer,
-        CopilotAskDto, CopilotBriefing, ExecutiveDashboard, InventoryDashboard,
-        ProductionControlTower, ScmControlTower, ShortageAlert,
+        CopilotAskDto, CopilotBriefing, DashboardTrends, ExecutiveDashboard, InventoryDashboard,
+        ProductionControlTower, ScmControlTower, ShortageAlert, TrendPoint,
     },
     engineering_scm::compute_forecast_mape,
     inventory::is_lot_reconciliation_ok,
@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
             get(production_control_tower),
         )
         .route("/dashboard/inventory", get(inventory_dashboard))
+        .route("/dashboard/trends", get(dashboard_trends))
         .route("/copilot/briefing", get(copilot_briefing))
         .route("/copilot/ask", post(copilot_ask))
 }
@@ -289,6 +290,45 @@ async fn inventory_dashboard(
         total_qty_on_hand,
         active_lot_count,
         inconsistent_lot_count,
+    }))
+}
+
+async fn dashboard_trends(State(state): State<AppState>) -> Result<Json<DashboardTrends>, AppError> {
+    let sales_rows: Vec<(String, Decimal)> = sqlx::query_as(
+        r#"
+        SELECT TO_CHAR(issued_at AT TIME ZONE 'UTC', 'YYYY-MM') AS period,
+               COALESCE(SUM(total_amount), 0) AS total
+        FROM erp.invoices
+        GROUP BY period
+        ORDER BY period ASC
+        LIMIT 12
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    let inv_rows: Vec<(String, Decimal)> = sqlx::query_as(
+        r#"
+        SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM') AS period,
+               COALESCE(SUM(qty_delta), 0) AS total
+        FROM erp.inventory_tx
+        GROUP BY period
+        ORDER BY period ASC
+        LIMIT 12
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await?;
+
+    Ok(Json(DashboardTrends {
+        sales_trend: sales_rows
+            .into_iter()
+            .map(|(period, value)| TrendPoint { period, value })
+            .collect(),
+        inventory_movement_trend: inv_rows
+            .into_iter()
+            .map(|(period, value)| TrendPoint { period, value })
+            .collect(),
     }))
 }
 
