@@ -199,11 +199,20 @@ try:
         "/api/v1/sales-returns",
         "/api/v1/purchase-requests",
         "/api/v1/vendor-evaluations",
+        "/api/v1/approvals",
+        "/api/v1/trace/udi",
+        "/api/v1/finance/exchange-rates",
+        "/api/v1/sales/price-policies",
+        "/api/v1/costing/runs",
+        "/api/v1/finance/vat-summary",
+        "/api/v1/if-monitor/outbox",
+        "/api/v1/if-monitor/inbox",
+        "/api/v1/mdm/snapshot",
     ]:
         st, body = http_json("GET", f"{ERP_URL}{ppath}", token=token)
         assert st == 200, f"Pilot/Enterprise GET failed: {ppath} -> {st}"
-    print("PASS [10/10] Pilot alerts / KPI / Enterprise Phase 1 routes")
-    print("PHASE 2 + MVP + PILOT E2E GATE: ALL 10/10 CHECKS PASSED")
+    print("PASS [10/10] Pilot alerts / KPI / Enterprise / Sprint 1-5 routes")
+    print("FULL AX-ERP E2E GATE: ALL 10/10 CHECKS PASSED")
 finally:
     evt_list = ",".join(f"'{e}'" for e in evt_ids)
     sql = f"""

@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use erp_core::{auth::Actor, next_code, AppError};
 use erp_domain::{
     finance::{JournalEntry, JournalEntryLine, JournalEntryWithLines},
@@ -19,6 +19,7 @@ use erp_domain::{
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::AppState;
@@ -41,6 +42,10 @@ pub fn routes() -> Router<AppState> {
         .route("/trace/genealogy", post(create_genealogy_link))
         .route("/trace/genealogy/:ref_key", get(trace_genealogy))
         .route("/trace/udi", get(list_udi_records).post(create_udi_record))
+        .route("/if-monitor/outbox", get(if_monitor_outbox))
+        .route("/if-monitor/outbox/:id/retry", post(if_monitor_retry_outbox))
+        .route("/if-monitor/inbox", get(if_monitor_inbox))
+        .route("/mdm/snapshot", get(mdm_snapshot))
 }
 
 async fn list_approvals(
@@ -355,4 +360,124 @@ async fn create_udi_record(
     .await?;
 
     Ok((StatusCode::CREATED, Json(row)))
+}
+
+// --- Sprint 5: I/F Monitor (Outbox/Inbox/DLQ) & MDM Snapshot Pull Bootstrap ---
+
+async fn if_monitor_outbox(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+    let (pending, published, dlq): (i64, i64, i64) = sqlx::query_as(
+        r#"
+        SELECT
+            COUNT(*) FILTER (WHERE published_at IS NULL AND archived_at IS NULL),
+            COUNT(*) FILTER (WHERE published_at IS NOT NULL),
+            COUNT(*) FILTER (WHERE archived_at IS NOT NULL)
+        FROM erp.outbox
+        "#,
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let rows: Vec<(Uuid, String, String, i32, Option<DateTime<Utc>>, Option<DateTime<Utc>>, DateTime<Utc>)> =
+        sqlx::query_as(
+            r#"
+            SELECT id, type, source, attempts, published_at, archived_at, created_at
+            FROM erp.outbox
+            ORDER BY created_at DESC
+            LIMIT 50
+            "#,
+        )
+        .fetch_all(&state.pool)
+        .await?;
+
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, event_type, source, attempts, published_at, archived_at, created_at)| {
+            json!({
+                "id": id,
+                "type": event_type,
+                "source": source,
+                "attempts": attempts,
+                "publishedAt": published_at,
+                "archivedAt": archived_at,
+                "createdAt": created_at,
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "summary": { "pending": pending, "published": published, "dlq": dlq },
+        "items": items,
+    })))
+}
+
+async fn if_monitor_retry_outbox(
+    State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, AppError> {
+    if let Some(Extension(a)) = actor {
+        a.require_any_role(&["erp:supervisor", "erp:admin"])?;
+    }
+    let res = sqlx::query(
+        r#"
+        UPDATE erp.outbox
+        SET published_at = NULL, archived_at = NULL, attempts = 0
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .execute(&state.pool)
+    .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::not_found("Outbox 이벤트를 찾을 수 없습니다"));
+    }
+    Ok(Json(json!({ "retried": true, "id": id })))
+}
+
+async fn if_monitor_inbox(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+    let (total,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM erp.inbox_events")
+        .fetch_one(&state.pool)
+        .await?;
+    let rows: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT event_id, type, received_at FROM erp.inbox_events ORDER BY received_at DESC LIMIT 50",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(event_id, event_type, received_at)| {
+            json!({ "eventId": event_id, "type": event_type, "receivedAt": received_at })
+        })
+        .collect();
+    Ok(Json(json!({ "total": total, "items": items })))
+}
+
+async fn mdm_snapshot(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+    let (item_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM erp.item_references")
+        .fetch_one(&state.pool)
+        .await?;
+    let (warehouse_count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM erp.warehouse_references")
+            .fetch_one(&state.pool)
+            .await?;
+    let (customer_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM erp.customers")
+        .fetch_one(&state.pool)
+        .await?;
+    let (vendor_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM erp.vendors")
+        .fetch_one(&state.pool)
+        .await?;
+    let (bom_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM erp.bom_items")
+        .fetch_one(&state.pool)
+        .await?;
+
+    Ok(Json(json!({
+        "generatedAt": Utc::now(),
+        "counts": {
+            "items": item_count,
+            "warehouses": warehouse_count,
+            "customers": customer_count,
+            "vendors": vendor_count,
+            "bomItems": bom_count,
+        }
+    })))
 }
