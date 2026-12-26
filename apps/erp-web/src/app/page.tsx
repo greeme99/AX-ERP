@@ -1,63 +1,67 @@
-// AX-ERP STD-UI-00~09 준수 3단 Shell + 사업부문 7개 탭 전용 List Report / Object Page / Copilot
+// AX-ERP Next.js 15 + Rust :4020 통합 UI (:5183 검증 UX 이식: T-Code, 최근메뉴5, MY즐겨찾기, 업무코드 트리, 서브탭, CSV/인쇄/행액션)
 "use client";
 
 import React, { useEffect, useState } from "react";
 import {
   Bell,
-  ClipboardList,
+  Calendar,
   Factory,
   Home,
   LayoutDashboard,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   RefreshCw,
+  Search,
   Settings,
   ShieldCheck,
   ShoppingCart,
+  Star,
   User,
   Wallet,
 } from "lucide-react";
 import { erpFetch } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
+import { ALL_SUB_ITEMS, DOMAIN_MENUS, DomainTab, RecentEntry } from "@/lib/menu";
 import { consumePkceCallback, getStoredToken, setStoredToken, startPkceLogin } from "@/lib/sso";
 import { ListReport } from "@/components/ListReport";
 import { ObjectPage } from "@/components/ObjectPage";
-
-type DomainTab =
-  | "dashboard"
-  | "sales"
-  | "production"
-  | "procurement"
-  | "quality"
-  | "finance"
-  | "system";
 
 interface Paged<T> {
   items: T[];
   total: number;
 }
 
-const MENU_TABS: { id: DomainTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: "dashboard", label: "대시보드", icon: LayoutDashboard },
-  { id: "sales", label: "영업·수주", icon: ShoppingCart },
-  { id: "production", label: "생산·계획", icon: Factory },
-  { id: "procurement", label: "구매·자재", icon: Package },
-  { id: "quality", label: "품질·규제", icon: ShieldCheck },
-  { id: "finance", label: "재무·원가", icon: Wallet },
-  { id: "system", label: "시스템", icon: Settings },
-];
+const TAB_ICONS: Record<DomainTab, React.ComponentType<{ className?: string }>> = {
+  my: Star,
+  dashboard: LayoutDashboard,
+  sales: ShoppingCart,
+  production: Factory,
+  procurement: Package,
+  quality: ShieldCheck,
+  finance: Wallet,
+  system: Settings,
+};
 
 export default function ErpShellPage() {
   const [tab, setTab] = useState<DomainTab>("dashboard");
+  const [subKey, setSubKey] = useState<string>("overview");
   const [companyCode, setCompanyCode] = useState("AX");
   const [plantCode, setPlantCode] = useState("P01");
   const [period, setPeriod] = useState("2026-12");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [bellOpen, setBellOpen] = useState(false);
+  const [tcodeOpen, setTcodeOpen] = useState(false);
+  const [tcodeQuery, setTcodeQuery] = useState("");
+
+  const [recent, setRecent] = useState<RecentEntry[]>([]);
+  const [favorites, setFavorites] = useState<RecentEntry[]>([]);
 
   const [token, setToken] = useState("");
   const [manualJwt, setManualJwt] = useState("");
   const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
   const [filterText, setFilterText] = useState("");
   const [selectedObj, setSelectedObj] = useState<{
     title: string;
@@ -66,17 +70,17 @@ export default function ErpShellPage() {
     data: Record<string, unknown>;
   } | null>(null);
 
-  // Dashboard / shared
+  // Datasets
   const [exec, setExec] = useState<any>(null);
   const [trends, setTrends] = useState<{ salesTrend: any[]; inventoryMovementTrend: any[] } | null>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [question, setQuestion] = useState("");
   const [copilotReply, setCopilotReply] = useState("");
 
-  // Division datasets
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
   const [salesReturns, setSalesReturns] = useState<any[]>([]);
+  const [pricePolicies, setPricePolicies] = useState<any[]>([]);
   const [prodOrders, setProdOrders] = useState<any[]>([]);
   const [mrpRows, setMrpRows] = useState<any[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<any[]>([]);
@@ -95,43 +99,60 @@ export default function ErpShellPage() {
   const [inbox, setInbox] = useState<any>(null);
   const [mdmSnap, setMdmSnap] = useState<any>(null);
 
-  async function loadAll(tok?: string) {
-    const activeToken = tok ?? token;
-    if (!activeToken) {
-      setError("로그인 또는 Bearer JWT 입력 후 조회할 수 있습니다.");
-      return;
-    }
-    setError("");
-    try {
-      const [e, t, a] = await Promise.all([
-        erpFetch<any>("/api/v1/dashboard/executive", {}, activeToken),
-        erpFetch<any>("/api/v1/dashboard/trends", {}, activeToken),
-        erpFetch<any[]>("/api/v1/pilot/alerts", {}, activeToken),
-      ]);
-      setExec(e);
-      setTrends(t);
-      setAlerts(a);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+  const emptyText = token ? "조회된 데이터가 없습니다." : "로그인 후 조회 가능합니다.";
+
+  function notify(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3000);
   }
+
+  function recordRecent(entry: RecentEntry) {
+    setRecent((prev) => {
+      const next = [entry, ...prev.filter((r) => !(r.tab === entry.tab && r.subKey === entry.subKey))].slice(0, 5);
+      localStorage.setItem("ax_erp_recent", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  function toggleFavorite(entry: RecentEntry) {
+    setFavorites((prev) => {
+      const exists = prev.some((f) => f.tab === entry.tab && f.subKey === entry.subKey);
+      const next = exists
+        ? prev.filter((f) => !(f.tab === entry.tab && f.subKey === entry.subKey))
+        : [...prev, entry];
+      localStorage.setItem("ax_erp_favorites", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  const isFav = (t: DomainTab, sk: string) =>
+    favorites.some((f) => f.tab === t && f.subKey === sk);
 
   async function loadTab(nextTab: DomainTab, tok?: string) {
     const activeToken = tok ?? token;
     if (!activeToken) return;
     setError("");
     try {
-      if (nextTab === "dashboard") {
-        await loadAll(activeToken);
+      if (nextTab === "dashboard" || nextTab === "my") {
+        const [e, t, a] = await Promise.all([
+          erpFetch<any>("/api/v1/dashboard/executive", {}, activeToken),
+          erpFetch<any>("/api/v1/dashboard/trends", {}, activeToken),
+          erpFetch<any[]>("/api/v1/pilot/alerts", {}, activeToken),
+        ]);
+        setExec(e);
+        setTrends(t);
+        setAlerts(a);
       } else if (nextTab === "sales") {
-        const [so, qt, rma] = await Promise.all([
+        const [so, qt, rma, pp] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/sales-orders?page=1&size=50", {}, activeToken),
           erpFetch<any[]>("/api/v1/sales-quotes", {}, activeToken),
           erpFetch<any[]>("/api/v1/sales-returns", {}, activeToken),
+          erpFetch<any[]>("/api/v1/sales/price-policies", {}, activeToken),
         ]);
         setSalesOrders(so.items ?? []);
         setSalesQuotes(qt);
         setSalesReturns(rma);
+        setPricePolicies(pp);
       } else if (nextTab === "production") {
         const [mo, mrp] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/production-orders?page=1&size=50", {}, activeToken),
@@ -191,37 +212,75 @@ export default function ErpShellPage() {
     }
   }
 
-  function switchTab(next: DomainTab) {
-    setTab(next);
+  function navigate(nextTab: DomainTab, nextSub?: string) {
+    const def = DOMAIN_MENUS.find((d) => d.id === nextTab);
+    const resolvedSub = nextSub ?? def?.subItems[0]?.key ?? "overview";
+    setTab(nextTab);
+    setSubKey(resolvedSub);
     setSelectedObj(null);
     setFilterText("");
     setBellOpen(false);
-    if (token) void loadTab(next);
+    setTcodeOpen(false);
+    const subDef = def?.subItems.find((s) => s.key === resolvedSub);
+    if (subDef) {
+      recordRecent({
+        tab: nextTab,
+        subKey: resolvedSub,
+        label: subDef.label,
+        code: subDef.tcode ?? subDef.code,
+      });
+    }
+    if (token) void loadTab(nextTab);
+  }
+
+  async function runAction(label: string, path: string, body?: Record<string, unknown>) {
+    try {
+      await erpFetch(path, { method: "POST", body: body ? JSON.stringify(body) : undefined }, token);
+      notify(`${label} 완료`);
+      await loadTab(tab);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   useEffect(() => {
+    try {
+      const r = JSON.parse(localStorage.getItem("ax_erp_recent") || "[]");
+      if (Array.isArray(r)) setRecent(r);
+      const f = JSON.parse(localStorage.getItem("ax_erp_favorites") || "[]");
+      if (Array.isArray(f)) setFavorites(f);
+    } catch {
+      // ignore corrupted storage
+    }
     const existing = getStoredToken();
     if (existing) setToken(existing);
     consumePkceCallback()
       .then((newTok) => {
         if (newTok) {
           setToken(newTok);
-          void loadAll(newTok);
+          void loadTab("dashboard", newTok);
         } else if (existing) {
-          void loadAll(existing);
+          void loadTab("dashboard", existing);
         }
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setTcodeOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setTcodeOpen(false);
+        setBellOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function handleAsk(e: React.FormEvent) {
     e.preventDefault();
-    if (!token) {
-      setError("AI Copilot 질의를 위해 먼저 로그인하거나 Bearer JWT를 입력해 주세요.");
-      return;
-    }
-    if (!question.trim()) return;
+    if (!token || !question.trim()) return;
     setError("");
     try {
       const res = await erpFetch<{ mode: string; intent: string; answer: string }>(
@@ -235,10 +294,19 @@ export default function ErpShellPage() {
     }
   }
 
+  const activeMenu = DOMAIN_MENUS.find((d) => d.id === tab);
+  const activeSub = activeMenu?.subItems.find((s) => s.key === subKey);
   const byFilter = (rows: any[]) =>
     !filterText
       ? rows
       : rows.filter((r) => JSON.stringify(r).toLowerCase().includes(filterText.toLowerCase()));
+
+  const tcodeMatches = ALL_SUB_ITEMS.filter(
+    (x) =>
+      !tcodeQuery.trim() ||
+      x.code.toLowerCase().includes(tcodeQuery.toLowerCase()) ||
+      x.label.toLowerCase().includes(tcodeQuery.toLowerCase()),
+  );
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -266,17 +334,32 @@ export default function ErpShellPage() {
               <option className="text-slate-900" value="P01">P01 본공장</option>
               <option className="text-slate-900" value="P02">P02 제2공장</option>
             </select>
-            <input
-              type="month"
-              value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-              style={{ colorScheme: "dark" }}
-              className="rounded bg-white/10 px-2 py-1 text-white"
-            />
+            <label className="relative flex items-center rounded bg-white/10 px-2 py-1 text-white">
+              <Calendar className="mr-1.5 h-3.5 w-3.5 opacity-80" />
+              <input
+                type="month"
+                value={period}
+                onChange={(e) => setPeriod(e.target.value)}
+                style={{ colorScheme: "dark" }}
+                className="bg-transparent text-white outline-none"
+              />
+            </label>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5 text-xs">
+          {/* T-Code 검색 (Ctrl+K) */}
+          <button
+            type="button"
+            onClick={() => setTcodeOpen(true)}
+            className="hidden items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs hover:bg-white/20 lg:flex"
+          >
+            <span className="rounded bg-blue-500/40 px-1.5 py-0.5 text-[10px] font-bold">T-Code</span>
+            <Search className="h-3.5 w-3.5 opacity-75" />
+            <span className="opacity-75">VA01, ME21N, FB50...</span>
+            <kbd className="rounded bg-black/25 px-1.5 py-0.5 text-[10px]">Ctrl+K</kbd>
+          </button>
+
           <a
             href="http://127.0.0.1:3010/"
             className="flex items-center gap-1 whitespace-nowrap rounded bg-white/10 px-2.5 py-1.5 font-semibold hover:bg-white/20"
@@ -284,6 +367,7 @@ export default function ErpShellPage() {
             <Home className="h-3.5 w-3.5" />
             AX-EP
           </a>
+
           <div className="relative">
             <button
               type="button"
@@ -304,7 +388,7 @@ export default function ErpShellPage() {
                   <span>업무 이상 알림 ({alerts.length})</span>
                   <button
                     type="button"
-                    onClick={() => switchTab("dashboard")}
+                    onClick={() => navigate("dashboard", "alerts")}
                     className="text-tabactive hover:underline"
                   >
                     전체보기
@@ -324,6 +408,7 @@ export default function ErpShellPage() {
               </div>
             )}
           </div>
+
           {token ? (
             <button
               type="button"
@@ -352,18 +437,28 @@ export default function ErpShellPage() {
       <nav className="flex h-[52px] items-center gap-1 overflow-x-auto bg-tabbar px-4 text-white">
         <button
           type="button"
-          onClick={() => switchTab("dashboard")}
+          onClick={() => navigate("dashboard", "overview")}
           aria-label="홈"
           title="홈"
           className="flex h-full items-center px-3 hover:bg-tabhover"
         >
           <Home className="h-4 w-4" />
         </button>
-        {MENU_TABS.map((m) => (
+        <button
+          type="button"
+          onClick={() => navigate("my", "favorites")}
+          className={`flex h-full items-center gap-1 whitespace-nowrap px-3 text-[0.9rem] font-bold hover:bg-tabhover ${
+            tab === "my" ? "bg-tabactive" : ""
+          }`}
+        >
+          <Star className="h-3.5 w-3.5" />
+          MY
+        </button>
+        {DOMAIN_MENUS.map((m) => (
           <button
             key={m.id}
             type="button"
-            onClick={() => switchTab(m.id)}
+            onClick={() => navigate(m.id)}
             className={`h-full whitespace-nowrap px-4 text-[0.9rem] font-bold transition-colors hover:bg-tabhover ${
               tab === m.id ? "bg-tabactive" : ""
             }`}
@@ -381,11 +476,31 @@ export default function ErpShellPage() {
         </button>
       </nav>
 
-      {/* 3단: 접이식 사이드바(아이콘 레일 지원) + 본문 */}
-      <div className="flex min-h-[calc(100vh-112px)]">
+      {/* 최근 접속 메뉴 5개 바 (STD-UI-01) */}
+      <div className="flex min-h-[38px] items-center gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-1.5 text-xs">
+        <span className="whitespace-nowrap font-semibold text-slate-500">최근 접속 메뉴</span>
+        {recent.length === 0 ? (
+          <span className="text-slate-400">메뉴 이동 시 최근 5개 화면이 여기에 표시됩니다.</span>
+        ) : (
+          recent.map((r) => (
+            <button
+              key={`${r.tab}-${r.subKey}`}
+              type="button"
+              onClick={() => navigate(r.tab, r.subKey)}
+              className="whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-slate-700 hover:border-tabactive hover:bg-blue-50"
+            >
+              <span className="mr-1 text-[10px] font-bold text-slate-400">AX-ERP</span>
+              {r.label}
+            </button>
+          ))
+        )}
+      </div>
+
+      {/* 3단: 접이식 사이드바(업무코드 트리 + 아이콘 레일) + 본문 */}
+      <div className="flex min-h-[calc(100vh-150px)]">
         <aside
           className={`shrink-0 border-r border-slate-200 bg-white transition-all ${
-            sidebarOpen ? "w-56" : "w-14"
+            sidebarOpen ? "w-60" : "w-14"
           }`}
         >
           <div className="flex h-11 items-center justify-between bg-tabbar px-3 text-xs font-semibold text-white">
@@ -403,41 +518,113 @@ export default function ErpShellPage() {
               )}
             </button>
           </div>
-          <ul className="space-y-1 p-2 text-sm text-slate-700">
-            {MENU_TABS.map((m) => {
-              const Icon = m.icon;
-              return (
-                <li key={m.id}>
-                  <button
-                    type="button"
-                    title={m.label}
-                    onClick={() => switchTab(m.id)}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 ${
-                      tab === m.id
-                        ? "bg-blue-50 font-semibold text-tabactive"
-                        : "hover:bg-slate-100"
-                    } ${sidebarOpen ? "justify-start" : "justify-center"}`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {sidebarOpen && <span className="truncate">{m.label}</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {!sidebarOpen ? (
+            <ul className="space-y-1 p-2">
+              {DOMAIN_MENUS.map((m) => {
+                const Icon = TAB_ICONS[m.id];
+                return (
+                  <li key={m.id}>
+                    <button
+                      type="button"
+                      title={m.label}
+                      onClick={() => navigate(m.id)}
+                      className={`flex w-full justify-center rounded-lg p-2 ${
+                        tab === m.id ? "bg-blue-50 text-tabactive" : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="p-3 text-xs">
+              <div className="mb-2 font-bold text-slate-500">
+                {activeMenu ? `${activeMenu.label} 업무` : "즐겨찾기"}
+              </div>
+              <ul className="space-y-1">
+                {(activeMenu?.subItems ?? []).map((s) => {
+                  const fav = isFav(tab, s.key);
+                  return (
+                    <li key={s.key} className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => navigate(tab, s.key)}
+                        className={`flex flex-1 items-center gap-2 rounded-lg px-2 py-2 text-left ${
+                          subKey === s.key
+                            ? "bg-blue-50 font-semibold text-tabactive"
+                            : "text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                          {s.code}
+                        </span>
+                        <span className="truncate">{s.label}</span>
+                      </button>
+                      <button
+                        type="button"
+                        title={fav ? "즐겨찾기 해제" : "즐겨찾기 추가"}
+                        onClick={() =>
+                          toggleFavorite({ tab, subKey: s.key, label: s.label, code: s.tcode ?? s.code })
+                        }
+                        className={`p-1 ${fav ? "text-amber-500" : "text-slate-300 hover:text-amber-400"}`}
+                      >
+                        <Star className="h-3.5 w-3.5 fill-current" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </aside>
 
-        <main className="min-w-0 flex-1 space-y-5 p-6">
+        <main className="min-w-0 flex-1 space-y-4 p-5">
+          {/* 브레드크럼 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <div>
+              {tab === "my"
+                ? "MY > 즐겨찾기"
+                : `${activeMenu?.label ?? ""} > ${activeSub?.label ?? ""}${activeSub?.tcode ? ` (${activeSub.tcode})` : ""}`}
+            </div>
+            {toast && (
+              <span className="rounded-full bg-emerald-100 px-3 py-1 font-semibold text-emerald-800">
+                {toast}
+              </span>
+            )}
+          </div>
+
+          {/* 서브탭 바 (:5183 스타일) */}
+          {activeMenu && activeMenu.subItems.length > 1 && (
+            <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
+              {activeMenu.subItems.map((s) => (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => navigate(tab, s.key)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                    subKey === s.key
+                      ? "bg-tabactive text-white"
+                      : "bg-white text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {error && (
-            <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+            <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-2.5 text-xs text-red-700">
               {error}
             </div>
           )}
 
           {!token && (
-            <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
               <div>
-                상단 <strong>SSO 로그인</strong>(Keycloak PKCE)으로 로그인하거나 개발용 Bearer JWT를 입력하면{" "}
+                상단 <strong>SSO 로그인</strong>(Keycloak PKCE) 또는 Bearer JWT 입력 후{" "}
                 <strong>{companyCode}/{plantCode}</strong> 실데이터를 조회합니다.
               </div>
               <form
@@ -458,10 +645,7 @@ export default function ErpShellPage() {
                   placeholder="Bearer JWT 직접 입력 (선택)"
                   className="min-w-[220px] flex-1 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs text-slate-900"
                 />
-                <button
-                  type="submit"
-                  className="whitespace-nowrap rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                >
+                <button type="submit" className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white">
                   토큰 적용
                 </button>
               </form>
@@ -481,11 +665,28 @@ export default function ErpShellPage() {
             </ObjectPage>
           )}
 
+          {/* MY 즐겨찾기 */}
+          {!selectedObj && tab === "my" && (
+            <ListReport
+              title="내 즐겨찾기 메뉴"
+              filterText={filterText}
+              onFilterChange={setFilterText}
+              rows={byFilter(favorites)}
+              rowKey={(r) => `${r.tab}-${r.subKey}`}
+              onSelectRow={(r) => navigate(r.tab, r.subKey)}
+              emptyMessage="좌측 메뉴 옆 별표(★)를 눌러 자주 쓰는 화면을 고정하세요."
+              columns={[
+                { key: "c", header: "T-Code", render: (r) => r.code },
+                { key: "l", header: "메뉴명", render: (r) => r.label },
+              ]}
+            />
+          )}
+
           {/* 1. 대시보드 */}
           {!selectedObj && tab === "dashboard" && (
             <>
-              {exec && (
-                <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              {(subKey === "overview" || subKey === "alerts") && exec && (
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                   {[
                     ["누적 매출", exec.totalRevenue],
                     ["미수 AR", exec.openArAmount],
@@ -498,30 +699,25 @@ export default function ErpShellPage() {
                   ].map(([label, val]) => (
                     <div key={label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                       <div className="text-xs text-slate-500">{label}</div>
-                      <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{val}</div>
+                      <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">{val}</div>
                     </div>
                   ))}
                 </div>
               )}
 
-              {trends && trends.salesTrend.length > 0 && (
+              {subKey === "overview" && trends && trends.salesTrend.length > 0 && (
                 <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <h2 className="mb-3 text-base font-bold">월별 매출 Trend</h2>
+                  <h2 className="mb-3 text-sm font-bold">월별 매출 Trend</h2>
                   <div className="space-y-2">
                     {(() => {
                       const maxVal = Math.max(1, ...trends.salesTrend.map((r: any) => Math.abs(Number(r.value) || 0)));
                       return trends.salesTrend.map((r: any) => (
-                        <div key={r.period} className="grid grid-cols-[80px_1fr_110px] items-center gap-3 text-xs">
+                        <div key={r.period} className="grid grid-cols-[72px_1fr_110px] items-center gap-3 text-xs">
                           <span className="font-medium text-slate-600">{r.period}</span>
                           <div className="h-3 overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className="h-full bg-tabactive"
-                              style={{ width: `${(Math.abs(Number(r.value) || 0) / maxVal) * 100}%` }}
-                            />
+                            <div className="h-full bg-tabactive" style={{ width: `${(Math.abs(Number(r.value) || 0) / maxVal) * 100}%` }} />
                           </div>
-                          <span className="text-right tabular-nums text-slate-800">
-                            {Number(r.value).toLocaleString("ko-KR")}
-                          </span>
+                          <span className="text-right tabular-nums">{Number(r.value).toLocaleString("ko-KR")}</span>
                         </div>
                       ));
                     })()}
@@ -529,289 +725,252 @@ export default function ErpShellPage() {
                 </div>
               )}
 
-              <ListReport
-                title="Pilot 이상 알림 Worklist"
-                filterText={filterText}
-                onFilterChange={setFilterText}
-                rows={byFilter(alerts)}
-                rowKey={(r) => `${r.category}-${r.message}`}
-                emptyMessage={token ? "현재 이상 알림이 없습니다." : "로그인 후 알림 데이터를 조회할 수 있습니다."}
-                columns={[
-                  {
-                    key: "severity",
-                    header: "등급",
-                    render: (r) => (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                          r.severity === "HIGH" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"
-                        }`}
-                      >
-                        {r.severity}
-                      </span>
-                    ),
-                  },
-                  { key: "category", header: "영역", render: (r) => r.category },
-                  { key: "message", header: "내용", render: (r) => r.message },
-                ]}
-              />
+              {(subKey === "overview" || subKey === "alerts") && (
+                <ListReport
+                  title="Pilot 이상 알림 Worklist"
+                  filterText={filterText}
+                  onFilterChange={setFilterText}
+                  rows={byFilter(alerts)}
+                  rowKey={(r) => `${r.category}-${r.message}`}
+                  emptyMessage={emptyText}
+                  onExportCsv={() =>
+                    downloadCsv("pilot-alerts.csv", ["등급", "영역", "내용"], alerts.map((a) => [a.severity, a.category, a.message]))
+                  }
+                  columns={[
+                    {
+                      key: "severity",
+                      header: "등급",
+                      render: (r) => (
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${r.severity === "HIGH" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
+                          {r.severity}
+                        </span>
+                      ),
+                    },
+                    { key: "category", header: "영역", render: (r) => r.category },
+                    { key: "message", header: "내용", render: (r) => r.message },
+                  ]}
+                />
+              )}
 
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h2 className="mb-3 text-base font-bold text-slate-900">AI Copilot</h2>
-                <form onSubmit={handleAsk} className="flex gap-2">
-                  <input
-                    value={question}
-                    disabled={!token}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    placeholder={token ? "매출 현황, 부족 자재, 양품률, 미수금 질의" : "로그인 후 이용 가능합니다"}
-                    className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!token}
-                    className="shrink-0 whitespace-nowrap rounded-lg bg-tabactive px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                  >
-                    질문
-                  </button>
-                </form>
-                {copilotReply && (
-                  <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">
-                    {copilotReply}
-                  </p>
-                )}
-              </div>
+              {(subKey === "overview" || subKey === "copilot") && (
+                <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <h2 className="mb-3 text-sm font-bold text-slate-900">AI Agent Copilot</h2>
+                  <form onSubmit={handleAsk} className="flex gap-2">
+                    <input
+                      value={question}
+                      disabled={!token}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      placeholder={token ? "매출 현황, 부족 자재, 양품률, 미수금 질의" : "로그인 후 이용 가능합니다"}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs disabled:bg-slate-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!token}
+                      className="shrink-0 whitespace-nowrap rounded-lg bg-tabactive px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      질문
+                    </button>
+                  </form>
+                  {copilotReply && (
+                    <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-800">{copilotReply}</p>
+                  )}
+                </div>
+              )}
             </>
           )}
 
           {/* 2. 영업·수주 */}
-          {!selectedObj && tab === "sales" && (
-            <div className="space-y-5">
-              <ListReport
-                title="수주 목록 (Sales Orders)"
-                filterText={filterText}
-                onFilterChange={setFilterText}
-                rows={byFilter(salesOrders)}
-                rowKey={(r) => r.id}
-                onSelectRow={(r) => setSelectedObj({ title: r.orderNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
-                emptyMessage={token ? "조회된 수주가 없습니다." : "로그인 후 조회 가능합니다."}
-                columns={[
-                  { key: "no", header: "수주번호", render: (r) => r.orderNo },
-                  { key: "cc", header: "법인", render: (r) => r.companyCode },
-                  { key: "st", header: "상태", render: (r) => r.status },
-                  { key: "cur", header: "통화", render: (r) => r.currency },
-                ]}
-              />
-              <ListReport
-                title="견적 (Sales Quotes) / 반품 (RMA)"
-                filterText=""
-                onFilterChange={() => {}}
-                rows={[
-                  ...salesQuotes.map((q) => ({ ...q, kind: "QUOTE", docNo: q.quoteNo })),
-                  ...salesReturns.map((x) => ({ ...x, kind: "RMA", docNo: x.returnNo })),
-                ]}
-                rowKey={(r) => r.id}
-                onSelectRow={(r) => setSelectedObj({ title: r.docNo, docStatus: r.status, data: r })}
-                columns={[
-                  { key: "k", header: "유형", render: (r) => r.kind },
-                  { key: "no", header: "번호", render: (r) => r.docNo },
-                  { key: "st", header: "상태", render: (r) => r.status },
-                ]}
-              />
-            </div>
+          {!selectedObj && tab === "sales" && subKey === "orders" && (
+            <ListReport
+              title="수주 목록 (SD-001)"
+              filterText={filterText}
+              onFilterChange={setFilterText}
+              rows={byFilter(salesOrders)}
+              rowKey={(r) => r.id}
+              onSelectRow={(r) => setSelectedObj({ title: r.orderNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
+              emptyMessage={emptyText}
+              onExportCsv={() =>
+                downloadCsv("sales-orders.csv", ["수주번호", "법인", "상태", "통화"], salesOrders.map((r) => [r.orderNo, r.companyCode, r.status, r.currency]))
+              }
+              columns={[
+                { key: "no", header: "수주번호", render: (r) => r.orderNo },
+                { key: "cc", header: "법인", render: (r) => r.companyCode },
+                { key: "st", header: "상태", render: (r) => <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">{r.status}</span> },
+                { key: "cur", header: "통화", render: (r) => r.currency },
+                {
+                  key: "act",
+                  header: "액션",
+                  render: (r) => (
+                    <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+                      {r.status === "DRAFT" && (
+                        <>
+                          <button type="button" onClick={() => void runAction("수주 확정", `/api/v1/sales-orders/${r.id}/confirm`, { warehouseCode: "WH-01" })} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">확정</button>
+                          <button type="button" onClick={() => void runAction("수주 취소", `/api/v1/sales-orders/${r.id}/cancel`)} className="rounded bg-slate-200 px-2 py-1 text-[11px] text-slate-700">취소</button>
+                        </>
+                      )}
+                      {r.status === "ISSUED" && (
+                        <button type="button" onClick={() => void runAction("송장 청구", `/api/v1/invoices`, { salesOrderId: r.id })} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">청구</button>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          )}
+          {!selectedObj && tab === "sales" && subKey === "quotes" && (
+            <ListReport title="견적 목록 (SD-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesQuotes)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("quotes.csv", ["견적번호", "금액", "상태"], salesQuotes.map((r) => [r.quoteNo, r.totalAmount, r.status]))} columns={[{ key: "no", header: "견적번호", render: (r) => r.quoteNo }, { key: "amt", header: "금액", align: "right", render: (r) => r.totalAmount }, { key: "st", header: "상태", render: (r) => r.status }]} />
+          )}
+          {!selectedObj && tab === "sales" && subKey === "returns" && (
+            <ListReport title="반품 목록 (SD-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "q", header: "수량", align: "right", render: (r) => r.quantity }, { key: "st", header: "상태", render: (r) => r.status }]} />
+          )}
+          {!selectedObj && tab === "sales" && subKey === "prices" && (
+            <ListReport title="가격정책 (SD-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(pricePolicies)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "p", header: "단가", align: "right", render: (r) => r.unitPrice }, { key: "c", header: "통화", render: (r) => r.currency }]} />
           )}
 
           {/* 3. 생산·계획 */}
-          {!selectedObj && tab === "production" && (
-            <div className="space-y-5">
-              <ListReport
-                title="생산오더 (Production Orders)"
-                filterText={filterText}
-                onFilterChange={setFilterText}
-                rows={byFilter(prodOrders)}
-                rowKey={(r) => r.id}
-                onSelectRow={(r) => setSelectedObj({ title: r.orderNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
-                emptyMessage={token ? "조회된 생산오더가 없습니다." : "로그인 후 조회 가능합니다."}
-                columns={[
-                  { key: "no", header: "오더번호", render: (r) => r.orderNo },
-                  { key: "st", header: "상태", render: (r) => r.status },
-                  { key: "p", header: "계획", align: "right", render: (r) => r.plannedQty },
-                  { key: "c", header: "양품", align: "right", render: (r) => r.completedQty },
-                ]}
-              />
-              <ListReport
-                title="MRP 자재 소요 / 부족 현황"
-                filterText=""
-                onFilterChange={() => {}}
-                rows={mrpRows}
-                rowKey={(r) => r.componentItemId}
-                columns={[
-                  { key: "id", header: "구성품목 ID", render: (r) => <span className="font-mono text-xs">{r.componentItemId}</span> },
-                  { key: "g", header: "총소요", align: "right", render: (r) => r.grossRequirement },
-                  { key: "h", header: "현재고", align: "right", render: (r) => r.onHandQty },
-                  { key: "s", header: "부족수량", align: "right", render: (r) => <span className={Number(r.shortageQty) > 0 ? "font-bold text-red-600" : ""}>{r.shortageQty}</span> },
-                ]}
-              />
-            </div>
+          {!selectedObj && tab === "production" && subKey === "orders" && (
+            <ListReport
+              title="생산오더 (PP-001)"
+              filterText={filterText}
+              onFilterChange={setFilterText}
+              rows={byFilter(prodOrders)}
+              rowKey={(r) => r.id}
+              onSelectRow={(r) => setSelectedObj({ title: r.orderNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
+              emptyMessage={emptyText}
+              onExportCsv={() => downloadCsv("production-orders.csv", ["오더번호", "상태", "계획", "양품"], prodOrders.map((r) => [r.orderNo, r.status, r.plannedQty, r.completedQty]))}
+              columns={[
+                { key: "no", header: "오더번호", render: (r) => r.orderNo },
+                { key: "st", header: "상태", render: (r) => r.status },
+                { key: "p", header: "계획", align: "right", render: (r) => r.plannedQty },
+                { key: "c", header: "양품", align: "right", render: (r) => r.completedQty },
+                {
+                  key: "act",
+                  header: "액션",
+                  render: (r) => (
+                    <div onClick={(e) => e.stopPropagation()}>
+                      {r.status === "PLANNED" && (
+                        <button type="button" onClick={() => void runAction("생산오더 확정", `/api/v1/production-orders/${r.id}/release`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">확정</button>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          )}
+          {!selectedObj && tab === "production" && subKey === "mrp" && (
+            <ListReport title="MRP 자재소요 (PP-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(mrpRows)} rowKey={(r) => r.componentItemId} emptyMessage={emptyText} onExportCsv={() => downloadCsv("mrp.csv", ["품목ID", "총소요", "현재고", "부족"], mrpRows.map((r) => [r.componentItemId, r.grossRequirement, r.onHandQty, r.shortageQty]))} columns={[{ key: "id", header: "구성품목 ID", render: (r) => r.componentItemId }, { key: "g", header: "총소요", align: "right", render: (r) => r.grossRequirement }, { key: "h", header: "현재고", align: "right", render: (r) => r.onHandQty }, { key: "s", header: "부족", align: "right", render: (r) => <span className={Number(r.shortageQty) > 0 ? "font-bold text-red-600" : ""}>{r.shortageQty}</span> }]} />
           )}
 
           {/* 4. 구매·자재 */}
-          {!selectedObj && tab === "procurement" && (
-            <div className="space-y-5">
-              <ListReport
-                title="발주 목록 (Purchase Orders)"
-                filterText={filterText}
-                onFilterChange={setFilterText}
-                rows={byFilter(purchaseOrders)}
-                rowKey={(r) => r.id}
-                onSelectRow={(r) => setSelectedObj({ title: r.poNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
-                columns={[
-                  { key: "no", header: "발주번호", render: (r) => r.poNo },
-                  { key: "t", header: "유형", render: (r) => r.poType },
-                  { key: "st", header: "상태", render: (r) => r.status },
-                  { key: "cur", header: "통화", render: (r) => r.currency },
-                ]}
-              />
-              <ListReport
-                title="재고 현황 (Inventory)"
-                filterText=""
-                onFilterChange={() => {}}
-                rows={inventoryRows}
-                rowKey={(r) => r.id}
-                columns={[
-                  { key: "wh", header: "창고", render: (r) => r.warehouseCode },
-                  { key: "it", header: "품목 ID", render: (r) => <span className="font-mono text-xs">{r.itemId}</span> },
-                  { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand },
-                ]}
-              />
-              <ListReport
-                title="구매요청 (PR) / 공급업체 평가"
-                filterText=""
-                onFilterChange={() => {}}
-                rows={[
-                  ...purchaseRequests.map((x) => ({ ...x, kind: "PR", label: x.prNo })),
-                  ...vendorEvals.map((v) => ({ ...v, kind: "EVAL", label: `${v.evalPeriod} (${v.grade})` })),
-                ]}
-                rowKey={(r) => r.id}
-                columns={[
-                  { key: "k", header: "유형", render: (r) => r.kind },
-                  { key: "l", header: "내용", render: (r) => r.label },
-                ]}
-              />
-            </div>
+          {!selectedObj && tab === "procurement" && subKey === "po" && (
+            <ListReport title="발주 목록 (MM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.poNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })} emptyMessage={emptyText} onExportCsv={() => downloadCsv("purchase-orders.csv", ["발주번호", "유형", "상태", "통화"], purchaseOrders.map((r) => [r.poNo, r.poType, r.status, r.currency]))} columns={[{ key: "no", header: "발주번호", render: (r) => r.poNo }, { key: "t", header: "유형", render: (r) => r.poType }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div onClick={(e) => e.stopPropagation()}>{r.status === "DRAFT" && <button type="button" onClick={() => void runAction("발주 승인", `/api/v1/purchase-orders/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button>}</div> }]} />
+          )}
+          {!selectedObj && tab === "procurement" && subKey === "pr" && (
+            <ListReport title="구매요청 (MM-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseRequests)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "PR번호", render: (r) => r.prNo }, { key: "q", header: "수량", align: "right", render: (r) => r.quantity }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => r.status === "DRAFT" ? <button type="button" onClick={() => void runAction("PR 승인", `/api/v1/purchase-requests/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button> : null }]} />
+          )}
+          {!selectedObj && tab === "procurement" && subKey === "inventory" && (
+            <ListReport title="재고 현황 (MM-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("inventory.csv", ["창고", "품목ID", "현재고"], inventoryRows.map((r) => [r.warehouseCode, r.itemId, r.qtyOnHand]))} columns={[{ key: "wh", header: "창고", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+          )}
+          {!selectedObj && tab === "procurement" && subKey === "eval" && (
+            <ListReport title="공급업체 평가 (MM-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(vendorEvals)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "평가기간", render: (r) => r.evalPeriod }, { key: "s", header: "총점", align: "right", render: (r) => r.totalScore }, { key: "g", header: "등급", render: (r) => r.grade }]} />
           )}
 
           {/* 5. 품질·규제 */}
-          {!selectedObj && tab === "quality" && (
-            <div className="space-y-5">
-              <ListReport
-                title="품질 검사 기록 (IQC / IPQC / OQC)"
-                filterText={filterText}
-                onFilterChange={setFilterText}
-                rows={byFilter(inspections)}
-                rowKey={(r) => r.id}
-                onSelectRow={(r) => setSelectedObj({ title: r.inspectionNo, docStatus: r.verdict, data: r })}
-                columns={[
-                  { key: "no", header: "검사번호", render: (r) => r.inspectionNo },
-                  { key: "t", header: "유형", render: (r) => r.inspectionType },
-                  { key: "v", header: "판정", render: (r) => r.verdict },
-                  { key: "s", header: "출처", render: (r) => r.source },
-                ]}
-              />
-              <ListReport
-                title="CAPA / MFDS UDI 메타"
-                filterText=""
-                onFilterChange={() => {}}
-                rows={[
-                  ...capas.map((c) => ({ ...c, kind: "CAPA", label: `${c.capaNo} — ${c.title}` })),
-                  ...udis.map((u) => ({ ...u, kind: u.authority, label: u.udiDi })),
-                ]}
-                rowKey={(r) => r.id}
-                columns={[
-                  { key: "k", header: "구분", render: (r) => r.kind },
-                  { key: "l", header: "내용", render: (r) => r.label },
-                ]}
-              />
-            </div>
+          {!selectedObj && tab === "quality" && subKey === "inspections" && (
+            <ListReport title="품질 검사 (QM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inspections)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.inspectionNo, docStatus: r.verdict, data: r })} emptyMessage={emptyText} columns={[{ key: "no", header: "검사번호", render: (r) => r.inspectionNo }, { key: "t", header: "유형", render: (r) => r.inspectionType }, { key: "v", header: "판정", render: (r) => r.verdict }, { key: "s", header: "출처", render: (r) => r.source }]} />
+          )}
+          {!selectedObj && tab === "quality" && subKey === "capa" && (
+            <ListReport title="CAPA 조치 (QM-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(capas)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "CAPA번호", render: (r) => r.capaNo }, { key: "t", header: "제목", render: (r) => r.title }, { key: "st", header: "상태", render: (r) => r.status }]} />
+          )}
+          {!selectedObj && tab === "quality" && subKey === "udi" && (
+            <ListReport title="UDI 메타 (QM-003 · MFDS)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(udis)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "a", header: "규제기관", render: (r) => r.authority }, { key: "d", header: "UDI-DI", render: (r) => r.udiDi }, { key: "s", header: "시리얼", render: (r) => r.serialNo ?? "-" }]} />
           )}
 
           {/* 6. 재무·원가 */}
-          {!selectedObj && tab === "finance" && (
-            <div className="space-y-5">
-              {vatSummary && (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="text-xs text-slate-500">매출세액 ({vatSummary.taxRegime})</div>
-                    <div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.outputVatAmount}</div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="text-xs text-slate-500">매입세액</div>
-                    <div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.inputVatAmount}</div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="text-xs text-slate-500">납부 예상세액</div>
-                    <div className="mt-1 text-xl font-bold tabular-nums text-tabactive">{vatSummary.netVatPayable}</div>
-                  </div>
-                </div>
-              )}
-              <ListReport
-                title="시산표 (Trial Balance)"
-                filterText={filterText}
-                onFilterChange={setFilterText}
-                rows={byFilter(trialBalance)}
-                rowKey={(r) => r.accountCode}
-                columns={[
-                  { key: "c", header: "계정코드", render: (r) => r.accountCode },
-                  { key: "n", header: "계정명", render: (r) => r.accountName },
-                  { key: "t", header: "유형", render: (r) => r.accountType },
-                  { key: "b", header: "잔액", align: "right", render: (r) => r.balance },
-                ]}
-              />
-              <ListReport
-                title="환율 / 원가 실행"
-                filterText=""
-                onFilterChange={() => {}}
-                rows={[
-                  ...fxRates.map((f) => ({ ...f, kind: "FX", label: `${f.baseCurrency}/${f.quoteCurrency} = ${f.rate}` })),
-                  ...costRuns.map((c) => ({ ...c, kind: c.costType, label: `${c.periodKey} 합계 ${c.totalCost}` })),
-                ]}
-                rowKey={(r) => r.id}
-                columns={[
-                  { key: "k", header: "구분", render: (r) => r.kind },
-                  { key: "l", header: "내용", render: (r) => r.label },
-                ]}
-              />
-            </div>
+          {!selectedObj && tab === "finance" && subKey === "tb" && (
+            <ListReport title="시산표 (FI-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(trialBalance)} rowKey={(r) => r.accountCode} emptyMessage={emptyText} onExportCsv={() => downloadCsv("trial-balance.csv", ["계정코드", "계정명", "유형", "잔액"], trialBalance.map((r) => [r.accountCode, r.accountName, r.accountType, r.balance]))} columns={[{ key: "c", header: "계정코드", render: (r) => r.accountCode }, { key: "n", header: "계정명", render: (r) => r.accountName }, { key: "t", header: "유형", render: (r) => r.accountType }, { key: "b", header: "잔액", align: "right", render: (r) => r.balance }]} />
+          )}
+          {!selectedObj && tab === "finance" && subKey === "vat" && (
+            vatSummary ? (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">매출세액 ({vatSummary.taxRegime})</div><div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.outputVatAmount}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">매입세액</div><div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.inputVatAmount}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">납부 예상세액</div><div className="mt-1 text-xl font-bold tabular-nums text-tabactive">{vatSummary.netVatPayable}</div></div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400">{emptyText}</div>
+            )
+          )}
+          {!selectedObj && tab === "finance" && subKey === "fx" && (
+            <ListReport title="환율·다통화 (FI-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(fxRates)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "b", header: "통화쌍", render: (r) => `${r.baseCurrency}/${r.quoteCurrency}` }, { key: "r", header: "환율", align: "right", render: (r) => r.rate }, { key: "d", header: "기준일", render: (r) => r.rateDate }]} />
+          )}
+          {!selectedObj && tab === "finance" && subKey === "costing" && (
+            <ListReport title="원가 실행 (FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costRuns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "t", header: "유형", render: (r) => r.costType }, { key: "a", header: "합계", align: "right", render: (r) => r.totalCost }]} />
           )}
 
           {/* 7. 시스템 */}
-          {!selectedObj && tab === "system" && (
-            <div className="space-y-5">
-              {outbox && mdmSnap && (
-                <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-                  <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">Outbox 대기</div><div className="text-xl font-bold">{outbox.summary.pending}</div></div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">Outbox 발행</div><div className="text-xl font-bold">{outbox.summary.published}</div></div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">Outbox DLQ</div><div className="text-xl font-bold text-red-600">{outbox.summary.dlq}</div></div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">Inbox 누적</div><div className="text-xl font-bold">{inbox?.total ?? 0}</div></div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4"><div className="text-xs text-slate-500">MDM 고객/공급</div><div className="text-xl font-bold">{mdmSnap.counts.customers}/{mdmSnap.counts.vendors}</div></div>
-                </div>
-              )}
-              <ListReport
-                title="결재 대기 목록 (Approvals)"
-                filterText={filterText}
-                onFilterChange={setFilterText}
-                rows={byFilter(approvals)}
-                rowKey={(r) => r.id}
-                onSelectRow={(r) => setSelectedObj({ title: r.approvalNo, docStatus: r.docType, approvalStatus: r.status, data: r })}
-                emptyMessage={token ? "결재 대기 항목이 없습니다." : "로그인 후 조회 가능합니다."}
-                columns={[
-                  { key: "no", header: "결재번호", render: (r) => r.approvalNo },
-                  { key: "doc", header: "문서유형", render: (r) => r.docType },
-                  { key: "st", header: "결재상태", render: (r) => r.status },
-                ]}
-              />
-            </div>
+          {!selectedObj && tab === "system" && subKey === "approvals" && (
+            <ListReport title="전자결재 승인함 (SY-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(approvals)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.approvalNo, docStatus: r.docType, approvalStatus: r.status, data: r })} emptyMessage={emptyText} columns={[{ key: "no", header: "결재번호", render: (r) => r.approvalNo }, { key: "d", header: "문서유형", render: (r) => r.docType }, { key: "st", header: "결재상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>{r.status === "PENDING" && <><button type="button" onClick={() => void runAction("결재 승인", `/api/v1/approvals/${r.id}/decide`, { decision: "APPROVED" })} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button><button type="button" onClick={() => void runAction("결재 반려", `/api/v1/approvals/${r.id}/decide`, { decision: "REJECTED" })} className="rounded bg-red-100 px-2 py-1 text-[11px] text-red-700">반려</button></>}</div> }]} />
+          )}
+          {!selectedObj && tab === "system" && subKey === "outbox" && (
+            <ListReport title="Outbox / DLQ 모니터 (SY-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(outbox?.items ?? [])} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "t", header: "이벤트", render: (r) => r.type }, { key: "a", header: "시도", align: "right", render: (r) => r.attempts }, { key: "st", header: "상태", render: (r) => r.archivedAt ? "DLQ" : r.publishedAt ? "PUBLISHED" : "PENDING" }, { key: "act", header: "재처리", render: (r) => r.archivedAt ? <button type="button" onClick={() => void runAction("DLQ 재처리", `/api/v1/if-monitor/outbox/${r.id}/retry`)} className="rounded bg-amber-500 px-2 py-1 text-[11px] text-white">재처리</button> : null }]} />
+          )}
+          {!selectedObj && tab === "system" && subKey === "inbox" && (
+            <ListReport title="Inbox 소비 이력 (SY-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inbox?.items ?? [])} rowKey={(r) => r.eventId} emptyMessage={emptyText} columns={[{ key: "id", header: "Event ID", render: (r) => r.eventId }, { key: "t", header: "유형", render: (r) => r.type }, { key: "at", header: "처리시각", render: (r) => r.processedAt }]} />
+          )}
+          {!selectedObj && tab === "system" && subKey === "mdm" && (
+            mdmSnap ? (
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+                {Object.entries(mdmSnap.counts).map(([k, v]) => (
+                  <div key={k} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <div className="text-xs uppercase text-slate-500">{k}</div>
+                    <div className="mt-1 text-2xl font-bold">{String(v)}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400">{emptyText}</div>
+            )
           )}
         </main>
       </div>
+
+      {/* T-Code 검색 모달 (Ctrl+K) */}
+      {tcodeOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-24"
+          onClick={() => setTcodeOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <input
+              autoFocus
+              value={tcodeQuery}
+              onChange={(e) => setTcodeQuery(e.target.value)}
+              placeholder="T-Code 또는 메뉴명 입력 (예: VA01, ME21N, FB50)"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-tabactive focus:outline-none"
+            />
+            <ul className="mt-2 max-h-72 overflow-y-auto text-sm">
+              {tcodeMatches.map((m) => (
+                <li key={`${m.tab}-${m.subKey}`}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(m.tab, m.subKey)}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 hover:bg-blue-50"
+                  >
+                    <span>{m.label}</span>
+                    <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">
+                      {m.code}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
