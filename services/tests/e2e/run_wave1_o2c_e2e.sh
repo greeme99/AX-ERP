@@ -54,5 +54,13 @@ if [[ "${P64_COLUMNS}" != "3" ]]; then
   echo "P64 additive migration fields are missing" >&2
   exit 1
 fi
+docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
+  < "${SERVICES_DIR}/migrations/0006_mes_shipment_line_links.sql"
+P68_COLUMNS="$(docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e -t -A -c \
+  "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='erp' AND ((table_name='customers' AND column_name IN ('mdm_version','customer_role_active')) OR (table_name='shipment_line_lot_reservations' AND column_name='mes_shipment_id') OR (table_name='mes_shipment_line_links' AND column_name='mes_shipment_id'))")"
+if [[ "${P68_COLUMNS}" != "4" ]]; then
+  echo "P68 additive MES Shipment link columns are missing" >&2
+  exit 1
+fi
 echo "[4/4] Running Wave 1 O2C + Keycloak RS256 JWKS + MES mTLS outbox E2E suite..."
 python3 "${SCRIPT_DIR}/wave1_o2c_e2e.py"
