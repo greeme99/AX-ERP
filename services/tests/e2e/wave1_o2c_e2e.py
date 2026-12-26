@@ -718,14 +718,17 @@ def main() -> int:
                   evidence_status)
             check("P66 event receipt created no MES shipment, allocation, or issue reservation",
                   p66_mes_psql_scalar('SELECT (SELECT COUNT(*) FROM "Shipment") + (SELECT COUNT(*) FROM "ShipmentLineAllocation") + (SELECT COUNT(*) FROM "ShipmentIssueReservation")') == "0")
-            outbox_envelope = json.loads(psql_scalar(
-                "SELECT json_build_object('specversion','1.0','id',id::text,'type',type,'source',source,'time',time,"
-                "'datacontenttype','application/json','data',payload)::text FROM erp.outbox "
-                f"WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' AND payload->>'requestId'='{reservation_request_id}'"
+            actual_envelope = json.loads(p66_mes_psql_scalar(
+                f"SELECT \"envelope\"::text FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
             ))
-            replay_code, _ = http_json_mtls(mes_reservation_url, outbox_envelope, mes_identity_file, mes_ca_file)
+            check("P66 MES inbox stores the exact ERP CloudEvent identity and payload",
+                  actual_envelope["type"] == "com.ax.erp.shipment-lot-reservation.created.v1"
+                  and actual_envelope["source"] == "/domains/erp"
+                  and actual_envelope["data"] == evidence,
+                  json.dumps(actual_envelope))
+            replay_code, _ = http_json_mtls(mes_reservation_url, actual_envelope, mes_identity_file, mes_ca_file)
             check("P66 exact same event replay is idempotently acknowledged by actual MES", replay_code == 200, str(replay_code))
-            changed = json.loads(json.dumps(outbox_envelope))
+            changed = json.loads(json.dumps(actual_envelope))
             changed["data"]["requestedQty"] = "11"
             changed["data"]["allocations"][0]["reservedQty"] = "5"
             conflict_code, _ = http_json_mtls(mes_reservation_url, changed, mes_identity_file, mes_ca_file)
