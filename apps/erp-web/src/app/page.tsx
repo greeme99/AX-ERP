@@ -51,7 +51,9 @@ const TAB_ICONS: Record<DomainTab, React.ComponentType<{ className?: string }>> 
   production: Factory,
   procurement: Package,
   quality: ShieldCheck,
+  logistics: Truck,
   finance: Wallet,
+  hr: User,
   system: Settings,
 };
 
@@ -265,6 +267,24 @@ export default function ErpShellPage() {
         setCostRuns(cr);
         setArEntries(Array.isArray(ar) ? ar : []);
         setApEntries(Array.isArray(ap) ? ap : []);
+      } else if (nextTab === "logistics") {
+        const [so, inv, rma, po] = await Promise.all([
+          erpFetch<Paged<any>>("/api/v1/sales-orders?page=1&size=50", {}, activeToken),
+          erpFetch<any[]>("/api/v1/inventory", {}, activeToken),
+          erpFetch<any[]>("/api/v1/sales-returns", {}, activeToken),
+          erpFetch<Paged<any>>("/api/v1/purchase-orders?page=1&size=50", {}, activeToken),
+        ]);
+        setSalesOrders(so.items ?? []);
+        setInventoryRows(inv);
+        setSalesReturns(rma);
+        setPurchaseOrders(po.items ?? []);
+      } else if (nextTab === "hr") {
+        const [ap, snap] = await Promise.all([
+          erpFetch<any[]>(`/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`, {}, activeToken),
+          erpFetch<any>("/api/v1/mdm/snapshot", {}, activeToken),
+        ]);
+        setApprovals(ap);
+        setMdmSnap(snap);
       } else if (nextTab === "system") {
         const [ap, ob, ib, snap] = await Promise.all([
           erpFetch<any[]>(
@@ -1764,6 +1784,101 @@ export default function ErpShellPage() {
             ) : (
               <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400">{emptyText}</div>
             )
+          )}
+
+          {/* 신규 9대 영역 확장 화면 (실데이터 연결) */}
+          {!selectedObj && tab === "sales" && subKey === "customers" && (
+            <ListReport title="고객마스터 (SD-006 · VD03)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(customers)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("customers.csv", ["고객코드", "고객명", "통화", "상태"], customers.map((r) => [r.customerCode, r.customerName, r.currency, r.status]))} columns={[{ key: "c", header: "고객코드", render: (r) => r.customerCode }, { key: "n", header: "고객명", render: (r) => r.customerName }, { key: "cur", header: "통화", render: (r) => r.currency }, { key: "st", header: "상태", render: (r) => r.status }]} />
+          )}
+          {!selectedObj && tab === "sales" && subKey === "billing" && (
+            <ListReport title="출하·송장 (SD-008 · VF01)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesOrders.filter((r) => ["CONFIRMED", "PARTIALLY_ISSUED", "ISSUED", "SHIPPED"].includes(r.status)))} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "수주번호", render: (r) => r.orderNo }, { key: "ch", header: "채널", render: (r) => r.channel ?? "B2B_CRM" }, { key: "st", header: "출하상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div className="flex gap-1">{r.status === "ISSUED" && <button type="button" onClick={() => void runAction("송장 청구", `/api/v1/invoices`, { salesOrderId: r.id })} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">청구</button>}<button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700">거래명세서 인쇄</button></div> }]} />
+          )}
+          {!selectedObj && tab === "production" && ["forecast", "mps", "mes", "subcontract"].includes(subKey) && (
+            <ListReport
+              title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
+              filterText={filterText}
+              onFilterChange={setFilterText}
+              rows={byFilter(subKey === "forecast" || subKey === "mps" ? mrpRows : prodOrders)}
+              rowKey={(r) => r.id ?? r.componentItemId}
+              emptyMessage={emptyText}
+              columns={
+                subKey === "forecast" || subKey === "mps"
+                  ? [{ key: "it", header: "품목 ID", render: (r) => r.componentItemId }, { key: "g", header: "수요/총소요", align: "right", render: (r) => r.grossRequirement }, { key: "h", header: "현재고", align: "right", render: (r) => r.onHandQty }, { key: "s", header: "부족", align: "right", render: (r) => r.shortageQty }]
+                  : [{ key: "no", header: "오더번호", render: (r) => r.orderNo }, { key: "st", header: "상태", render: (r) => r.status }, { key: "p", header: "계획", align: "right", render: (r) => r.plannedQty }, { key: "c", header: "양품", align: "right", render: (r) => r.completedQty }]
+              }
+            />
+          )}
+          {!selectedObj && tab === "procurement" && ["iqc", "transfer", "cyclecount", "safetystock"].includes(subKey) && (
+            <ListReport title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`} filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+          )}
+          {!selectedObj && tab === "quality" && ["iqc", "ipqc", "oqc", "ncr"].includes(subKey) && (
+            <ListReport
+              title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
+              filterText={filterText}
+              onFilterChange={setFilterText}
+              rows={byFilter(
+                subKey === "ncr"
+                  ? inspections.filter((r) => r.verdict === "FAIL" || r.verdict === "HOLD")
+                  : inspections.filter((r) => r.inspectionType === subKey.toUpperCase()),
+              )}
+              rowKey={(r) => r.id}
+              emptyMessage={emptyText}
+              columns={[{ key: "no", header: "검사번호", render: (r) => r.inspectionNo }, { key: "t", header: "유형", render: (r) => r.inspectionType }, { key: "v", header: "판정", render: (r) => r.verdict }, { key: "s", header: "출처", render: (r) => r.source }]}
+            />
+          )}
+          {!selectedObj && tab === "logistics" && (
+            subKey === "hubstock" ? (
+              <ListReport title="판매거점 재고 (LE-001 · MMBEH)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고/거점", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+            ) : subKey === "rma" ? (
+              <ListReport title="반품·RMA (LE-005 · VA05L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "rs", header: "사유", render: (r) => r.reason ?? "-" }, { key: "st", header: "상태", render: (r) => r.status }]} />
+            ) : subKey === "customs" ? (
+              <ListReport title="관세·원산지 (LE-003 · VX01L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders.filter((r) => (r.currency ?? "KRW") !== "KRW" || r.poType === "IMPORT"))} rowKey={(r) => r.id} emptyMessage={token ? "해외/수입 발주 건이 없습니다." : emptyText} columns={[{ key: "no", header: "PO번호", render: (r) => r.poNo }, { key: "c", header: "통화", render: (r) => r.currency }, { key: "st", header: "상태", render: (r) => r.status }]} />
+            ) : (
+              <ListReport title={`${activeSub?.label ?? "운송·선적"} (${activeSub?.code ?? ""})`} filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesOrders)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "수주번호", render: (r) => r.orderNo }, { key: "ch", header: "채널", render: (r) => r.channel ?? "B2B_CRM" }, { key: "st", header: "상태", render: (r) => r.status }, { key: "cur", header: "통화", render: (r) => r.currency }]} />
+            )
+          )}
+          {!selectedObj && tab === "system" && ["roles", "codes", "audit"].includes(subKey) && (
+            <ListReport
+              title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
+              filterText={filterText}
+              onFilterChange={setFilterText}
+              rows={byFilter(subKey === "audit" ? (inbox?.items ?? []) : approvals)}
+              rowKey={(r) => r.id ?? r.eventId}
+              emptyMessage={emptyText}
+              columns={
+                subKey === "audit"
+                  ? [{ key: "id", header: "Event ID", render: (r) => r.eventId }, { key: "t", header: "유형", render: (r) => r.type }, { key: "at", header: "처리시각", render: (r) => r.processedAt }]
+                  : [{ key: "no", header: "결재/문서번호", render: (r) => r.approvalNo }, { key: "d", header: "유형", render: (r) => r.docType }, { key: "st", header: "상태", render: (r) => r.status }]
+              }
+            />
+          )}
+          {/* 확장 예정 표준 메뉴 안내 (EDI·금형/설비·전자세금계산서·성적서·감사추적·인사/총무) */}
+          {!selectedObj && (
+            (tab === "sales" && subKey === "edi") ||
+            (tab === "production" && subKey === "equipment") ||
+            (tab === "quality" && ["coa", "audittrail"].includes(subKey)) ||
+            (tab === "finance" && subKey === "etax") ||
+            tab === "hr"
+          ) && (
+            <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div className="flex items-center gap-2">
+                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-xs font-bold text-tabactive">
+                  {activeSub?.tcode ?? activeSub?.code}
+                </span>
+                <h2 className="text-base font-bold text-slate-900">{activeSub?.label}</h2>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                  확장 구조 등록됨
+                </span>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                현재 메뉴·권한·T-Code 레지스트리에 표준 화면으로 편성되었습니다. 백엔드 도메인 API 및 외부 연계(예: EDI 거래처 확정, 국세청 전자세금계산서, HR/자산 원장) 확정 시 동일 화면에 즉시 연결됩니다.
+              </p>
+              {tab === "hr" && profile && (
+                <div className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                  현재 SSO 로그인 계정 — <strong>{profile.name}</strong> (역할: <strong>{profile.role}</strong> · 법인: <strong>{companyCode}</strong> · 사업장: <strong>{plantCode}</strong>)
+                </div>
+              )}
+            </div>
           )}
         </main>
       </div>
