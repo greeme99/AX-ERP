@@ -46,6 +46,8 @@ pub fn routes() -> Router<AppState> {
         .route("/if-monitor/outbox/:id/retry", post(if_monitor_retry_outbox))
         .route("/if-monitor/inbox", get(if_monitor_inbox))
         .route("/mdm/snapshot", get(mdm_snapshot))
+        .route("/items", get(list_items))
+        .route("/warehouses", get(list_warehouses))
 }
 
 async fn list_approvals(
@@ -480,4 +482,34 @@ async fn mdm_snapshot(State(state): State<AppState>) -> Result<Json<Value>, AppE
             "bomItems": bom_count,
         }
     })))
+}
+
+async fn list_items(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+    let rows: Vec<(Uuid, String, String, String, String)> = sqlx::query_as(
+        "SELECT item_id, item_code, item_name, item_type, base_uom FROM erp.item_references ORDER BY item_code LIMIT 200",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, code, name, typ, uom)| {
+            json!({ "itemId": id, "itemCode": code, "itemName": name, "itemType": typ, "baseUom": uom })
+        })
+        .collect();
+    Ok(Json(json!(items)))
+}
+
+async fn list_warehouses(State(state): State<AppState>) -> Result<Json<Value>, AppError> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT warehouse_code, warehouse_name, company_code FROM erp.warehouse_references ORDER BY warehouse_code",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(code, name, cc)| {
+            json!({ "warehouseCode": code, "warehouseName": name, "companyCode": cc })
+        })
+        .collect();
+    Ok(Json(json!(items)))
 }

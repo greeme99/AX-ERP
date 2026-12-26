@@ -114,6 +114,12 @@ export default function ErpShellPage() {
 
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
   const [channelFilter, setChannelFilter] = useState<string>("ALL");
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [vendors, setVendors] = useState<any[]>([]);
+  const [itemsRef, setItemsRef] = useState<any[]>([]);
+  const [warehousesRef, setWarehousesRef] = useState<any[]>([]);
+  const [createForm, setCreateForm] = useState<string>("");
+  const [formState, setFormState] = useState<Record<string, string>>({});
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
   const [salesReturns, setSalesReturns] = useState<any[]>([]);
   const [pricePolicies, setPricePolicies] = useState<any[]>([]);
@@ -189,47 +195,61 @@ export default function ErpShellPage() {
         setApprovals(ap);
         setMdmSnap(snap);
       } else if (nextTab === "sales") {
-        const [so, qt, rma, pp] = await Promise.all([
+        const [so, qt, rma, pp, cu, it] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/sales-orders?page=1&size=50", {}, activeToken),
           erpFetch<any[]>("/api/v1/sales-quotes", {}, activeToken),
           erpFetch<any[]>("/api/v1/sales-returns", {}, activeToken),
           erpFetch<any[]>("/api/v1/sales/price-policies", {}, activeToken),
+          erpFetch<any[]>("/api/v1/customers", {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
         ]);
         setSalesOrders(so.items ?? []);
         setSalesQuotes(qt);
         setSalesReturns(rma);
         setPricePolicies(pp);
+        setCustomers(Array.isArray(cu) ? cu : (cu as any)?.items ?? []);
+        setItemsRef(Array.isArray(it) ? it : []);
       } else if (nextTab === "production") {
-        const [mo, mrp, eco, sop] = await Promise.all([
+        const [mo, mrp, eco, sop, it, wh] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/production-orders?page=1&size=50", {}, activeToken),
           erpFetch<any[]>("/api/v1/production/mrp", {}, activeToken),
           erpFetch<any[]>("/api/v1/engineering/eco", {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/scm/sop", {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/warehouses", {}, activeToken).catch(() => []),
         ]);
         setProdOrders(mo.items ?? []);
         setMrpRows(mrp);
         setEcoRows(Array.isArray(eco) ? eco : []);
         setSopRows(Array.isArray(sop) ? sop : []);
+        setItemsRef(Array.isArray(it) ? it : []);
+        setWarehousesRef(Array.isArray(wh) ? wh : []);
       } else if (nextTab === "procurement") {
-        const [po, pr, ve, inv] = await Promise.all([
+        const [po, pr, ve, inv, vn, it] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/purchase-orders?page=1&size=50", {}, activeToken),
           erpFetch<any[]>("/api/v1/purchase-requests", {}, activeToken),
           erpFetch<any[]>("/api/v1/vendor-evaluations", {}, activeToken),
           erpFetch<any[]>("/api/v1/inventory", {}, activeToken),
+          erpFetch<any[]>("/api/v1/vendors", {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
         ]);
         setPurchaseOrders(po.items ?? []);
         setPurchaseRequests(pr);
         setVendorEvals(ve);
         setInventoryRows(inv);
+        setVendors(Array.isArray(vn) ? vn : (vn as any)?.items ?? []);
+        setItemsRef(Array.isArray(it) ? it : []);
       } else if (nextTab === "quality") {
-        const [qi, ca, u] = await Promise.all([
+        const [qi, ca, u, it] = await Promise.all([
           erpFetch<any[]>("/api/v1/quality/inspections", {}, activeToken),
           erpFetch<any[]>("/api/v1/quality/capa", {}, activeToken),
           erpFetch<any[]>("/api/v1/trace/udi", {}, activeToken),
+          erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
         ]);
         setInspections(qi);
         setCapas(ca);
         setUdis(u);
+        setItemsRef(Array.isArray(it) ? it : []);
       } else if (nextTab === "finance") {
         const [tb, vat, fx, cr, ar, ap] = await Promise.all([
           erpFetch<any[]>("/api/v1/finance/trial-balance", {}, activeToken),
@@ -1039,33 +1059,74 @@ export default function ErpShellPage() {
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
                 <span className="mr-1 text-xs font-bold text-slate-600">주문 채널</span>
-                {[
-                  { key: "ALL", label: "전체" },
-                  { key: "B2B_CRM", label: "B2B (CRM)" },
-                  { key: "B2B_PRM", label: "B2B (PRM)" },
-                  { key: "B2C", label: "B2C" },
-                  { key: "ONLINE", label: "온라인" },
-                  { key: "D2C", label: "D2C" },
-                ].map((ch) => (
+                <button
+                  type="button"
+                  onClick={() => setChannelFilter("ALL")}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    channelFilter === "ALL"
+                      ? "bg-tabactive text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  전체
+                </button>
+                {["B2B_CRM", "B2B_PRM", "B2C", "ONLINE", "D2C"].map((ch) => (
                   <button
-                    key={ch.key}
+                    key={ch}
                     type="button"
-                    onClick={() => setChannelFilter(ch.key)}
+                    onClick={() => setChannelFilter(ch)}
                     className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                      channelFilter === ch.key
+                      channelFilter === ch
                         ? "bg-tabactive text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
-                    {ch.label}
-                    {ch.key !== "ALL" && (
-                      <span className="ml-1 opacity-75">
-                        {salesOrders.filter((r) => (r.channel ?? "B2B_CRM") === ch.key).length}
-                      </span>
-                    )}
+                    {ch}
+                    <span className="ml-1 opacity-75">
+                      {salesOrders.filter((r) => (r.channel ?? "B2B_CRM") === ch).length}
+                    </span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setCreateForm(createForm === "so" ? "" : "so")}
+                  className="ml-auto rounded-lg bg-tabactive px-3 py-1 text-xs font-semibold text-white hover:brightness-110"
+                >
+                  {createForm === "so" ? "등록 닫기" : "+ 수주 등록"}
+                </button>
               </div>
+              {createForm === "so" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const custId = formState.soCustomer || customers[0]?.id;
+                    const item = itemsRef.find((i) => i.itemId === formState.soItem) || itemsRef[0];
+                    if (!custId || !item) return setError("고객과 품목을 먼저 선택하세요.");
+                    void runAction("수주 등록", "/api/v1/sales-orders", {
+                      customerId: custId,
+                      companyCode,
+                      channel: formState.soChannel || "B2B_CRM",
+                      channelRefNo: formState.soRef || undefined,
+                      currency: "KRW",
+                      lines: [{ lineNo: 1, itemId: item.itemId, quantity: Number(formState.soQty || 1), uom: item.baseUom || "EA", unitPrice: Number(formState.soPrice || 0) }],
+                    }).then(() => setCreateForm(""));
+                  }}
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-6"
+                >
+                  <select value={formState.soCustomer || ""} onChange={(e) => setFormState((s) => ({ ...s, soCustomer: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {customers.map((c) => <option key={c.id} value={c.id}>{c.customerName}</option>)}
+                  </select>
+                  <select value={formState.soItem || ""} onChange={(e) => setFormState((s) => ({ ...s, soItem: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {itemsRef.map((it) => <option key={it.itemId} value={it.itemId}>{it.itemCode} {it.itemName}</option>)}
+                  </select>
+                  <select value={formState.soChannel || "B2B_CRM"} onChange={(e) => setFormState((s) => ({ ...s, soChannel: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {["B2B_CRM", "B2B_PRM", "B2C", "ONLINE", "D2C"].map((ch) => <option key={ch} value={ch}>{ch}</option>)}
+                  </select>
+                  <input placeholder="채널참조번호" value={formState.soRef || ""} onChange={(e) => setFormState((s) => ({ ...s, soRef: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <input type="number" min="1" placeholder="수량" value={formState.soQty || "1"} onChange={(e) => setFormState((s) => ({ ...s, soQty: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">수주 저장</button>
+                </form>
+              )}
               <ListReport
                 title="수주 목록 (SD-001 · 전채널 통합)"
                 filterText={filterText}
@@ -1124,6 +1185,7 @@ export default function ErpShellPage() {
                         {r.status === "ISSUED" && (
                           <button type="button" onClick={() => void runAction("송장 청구", `/api/v1/invoices`, { salesOrderId: r.id })} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">청구</button>
                         )}
+                        <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">거래명세서 인쇄</button>
                       </div>
                     ),
                   },
@@ -1132,7 +1194,37 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "sales" && subKey === "quotes" && (
-            <ListReport title="견적 목록 (SD-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesQuotes)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("quotes.csv", ["견적번호", "금액", "상태"], salesQuotes.map((r) => [r.quoteNo, r.totalAmount, r.status]))} columns={[{ key: "no", header: "견적번호", render: (r) => r.quoteNo }, { key: "amt", header: "금액", align: "right", render: (r) => r.totalAmount }, { key: "st", header: "상태", render: (r) => r.status }]} />
+            <div className="space-y-3">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setCreateForm(createForm === "qt" ? "" : "qt")} className="rounded-lg bg-tabactive px-3 py-1.5 text-xs font-semibold text-white">
+                  {createForm === "qt" ? "등록 닫기" : "+ 견적 등록"}
+                </button>
+              </div>
+              {createForm === "qt" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const custId = formState.qtCustomer || customers[0]?.id;
+                    if (!custId) return setError("고객을 먼저 선택하세요.");
+                    void runAction("견적 등록", "/api/v1/sales-quotes", {
+                      customerId: custId,
+                      companyCode,
+                      currency: formState.qtCur || "KRW",
+                      totalAmount: Number(formState.qtAmt || 0),
+                    }).then(() => setCreateForm(""));
+                  }}
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-4"
+                >
+                  <select value={formState.qtCustomer || ""} onChange={(e) => setFormState((s) => ({ ...s, qtCustomer: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {customers.map((c) => <option key={c.id} value={c.id}>{c.customerName}</option>)}
+                  </select>
+                  <input placeholder="통화 (KRW)" value={formState.qtCur || "KRW"} onChange={(e) => setFormState((s) => ({ ...s, qtCur: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <input type="number" min="0" placeholder="견적금액" value={formState.qtAmt || ""} onChange={(e) => setFormState((s) => ({ ...s, qtAmt: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">견적 저장</button>
+                </form>
+              )}
+              <ListReport title="견적 목록 (SD-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesQuotes)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("quotes.csv", ["견적번호", "금액", "상태"], salesQuotes.map((r) => [r.quoteNo, r.totalAmount, r.status]))} columns={[{ key: "no", header: "견적번호", render: (r) => r.quoteNo }, { key: "amt", header: "금액", align: "right", render: (r) => Number(r.totalAmount || 0).toLocaleString("ko-KR") }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => (r.status === "DRAFT" || r.status === "SENT") ? <button type="button" onClick={() => void runAction("견적 수락", `/api/v1/sales-quotes/${r.id}/accept`)} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">수락</button> : null }]} />
+            </div>
           )}
           {!selectedObj && tab === "sales" && subKey === "returns" && (
             <ListReport title="반품 목록 (SD-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "q", header: "수량", align: "right", render: (r) => r.quantity }, { key: "st", header: "상태", render: (r) => r.status }]} />
@@ -1176,6 +1268,17 @@ export default function ErpShellPage() {
           {!selectedObj && tab === "sales" && subKey === "analytics" && (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+                <button
+                  type="button"
+                  onClick={() => setChannelFilter("ALL")}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    channelFilter === "ALL"
+                      ? "bg-tabactive text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  전체
+                </button>
                 {["B2B_CRM", "B2B_PRM", "B2C", "ONLINE", "D2C"].map((ch) => (
                   <div key={ch} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="text-xs font-semibold text-slate-500">{ch}</div>
@@ -1222,33 +1325,67 @@ export default function ErpShellPage() {
 
           {/* 3. 생산·계획 */}
           {!selectedObj && tab === "production" && subKey === "orders" && (
-            <ListReport
-              title="생산오더 (PP-001)"
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(prodOrders)}
-              rowKey={(r) => r.id}
-              onSelectRow={(r) => setSelectedObj({ title: r.orderNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
-              emptyMessage={emptyText}
-              onExportCsv={() => downloadCsv("production-orders.csv", ["오더번호", "상태", "계획", "양품"], prodOrders.map((r) => [r.orderNo, r.status, r.plannedQty, r.completedQty]))}
-              columns={[
-                { key: "no", header: "오더번호", render: (r) => r.orderNo },
-                { key: "st", header: "상태", render: (r) => r.status },
-                { key: "p", header: "계획", align: "right", render: (r) => r.plannedQty },
-                { key: "c", header: "양품", align: "right", render: (r) => r.completedQty },
-                {
-                  key: "act",
-                  header: "액션",
-                  render: (r) => (
-                    <div onClick={(e) => e.stopPropagation()}>
-                      {r.status === "PLANNED" && (
-                        <button type="button" onClick={() => void runAction("생산오더 확정", `/api/v1/production-orders/${r.id}/release`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">확정</button>
-                      )}
-                    </div>
-                  ),
-                },
-              ]}
-            />
+            <div className="space-y-3">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setCreateForm(createForm === "mo" ? "" : "mo")} className="rounded-lg bg-tabactive px-3 py-1.5 text-xs font-semibold text-white">
+                  {createForm === "mo" ? "등록 닫기" : "+ 생산오더 등록"}
+                </button>
+              </div>
+              {createForm === "mo" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const item = itemsRef.find((i) => i.itemId === formState.moItem) || itemsRef[0];
+                    const wh = formState.moWh || warehousesRef[0]?.warehouseCode || "WH-FG-01";
+                    if (!item) return setError("품목을 먼저 선택하세요.");
+                    void runAction("생산오더 등록", "/api/v1/production-orders", {
+                      itemId: item.itemId,
+                      warehouseCode: wh,
+                      companyCode,
+                      plannedQty: Number(formState.moQty || 10),
+                      uom: item.baseUom || "EA",
+                    }).then(() => setCreateForm(""));
+                  }}
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-4"
+                >
+                  <select value={formState.moItem || ""} onChange={(e) => setFormState((s) => ({ ...s, moItem: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {itemsRef.map((it) => <option key={it.itemId} value={it.itemId}>{it.itemCode} {it.itemName}</option>)}
+                  </select>
+                  <select value={formState.moWh || ""} onChange={(e) => setFormState((s) => ({ ...s, moWh: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {(warehousesRef.length ? warehousesRef : [{ warehouseCode: "WH-FG-01", warehouseName: "완제품창고" }]).map((w) => <option key={w.warehouseCode} value={w.warehouseCode}>{w.warehouseCode} {w.warehouseName}</option>)}
+                  </select>
+                  <input type="number" min="1" placeholder="계획수량" value={formState.moQty || "10"} onChange={(e) => setFormState((s) => ({ ...s, moQty: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">오더 저장</button>
+                </form>
+              )}
+              <ListReport
+                title="생산오더 (PP-001)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(prodOrders)}
+                rowKey={(r) => r.id}
+                onSelectRow={(r) => setSelectedObj({ title: r.orderNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })}
+                emptyMessage={emptyText}
+                onExportCsv={() => downloadCsv("production-orders.csv", ["오더번호", "상태", "계획", "양품"], prodOrders.map((r) => [r.orderNo, r.status, r.plannedQty, r.completedQty]))}
+                columns={[
+                  { key: "no", header: "오더번호", render: (r) => r.orderNo },
+                  { key: "st", header: "상태", render: (r) => r.status },
+                  { key: "p", header: "계획", align: "right", render: (r) => r.plannedQty },
+                  { key: "c", header: "양품", align: "right", render: (r) => r.completedQty },
+                  {
+                    key: "act",
+                    header: "액션",
+                    render: (r) => (
+                      <div onClick={(e) => e.stopPropagation()}>
+                        {r.status === "PLANNED" && (
+                          <button type="button" onClick={() => void runAction("생산오더 확정", `/api/v1/production-orders/${r.id}/release`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">확정</button>
+                        )}
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </div>
           )}
           {!selectedObj && tab === "production" && subKey === "mrp" && (
             <ListReport title="MRP 자재소요 (PP-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(mrpRows)} rowKey={(r) => r.componentItemId} emptyMessage={emptyText} onExportCsv={() => downloadCsv("mrp.csv", ["품목ID", "총소요", "현재고", "부족"], mrpRows.map((r) => [r.componentItemId, r.grossRequirement, r.onHandQty, r.shortageQty]))} columns={[{ key: "id", header: "구성품목 ID", render: (r) => r.componentItemId }, { key: "g", header: "총소요", align: "right", render: (r) => r.grossRequirement }, { key: "h", header: "현재고", align: "right", render: (r) => r.onHandQty }, { key: "s", header: "부족", align: "right", render: (r) => <span className={Number(r.shortageQty) > 0 ? "font-bold text-red-600" : ""}>{r.shortageQty}</span> }]} />
@@ -1291,10 +1428,80 @@ export default function ErpShellPage() {
 
           {/* 4. 구매·자재 */}
           {!selectedObj && tab === "procurement" && subKey === "po" && (
-            <ListReport title="발주 목록 (MM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.poNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })} emptyMessage={emptyText} onExportCsv={() => downloadCsv("purchase-orders.csv", ["발주번호", "유형", "상태", "통화"], purchaseOrders.map((r) => [r.poNo, r.poType, r.status, r.currency]))} columns={[{ key: "no", header: "발주번호", render: (r) => r.poNo }, { key: "t", header: "유형", render: (r) => r.poType }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div onClick={(e) => e.stopPropagation()}>{r.status === "DRAFT" && <button type="button" onClick={() => void runAction("발주 승인", `/api/v1/purchase-orders/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button>}</div> }]} />
+            <div className="space-y-3">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setCreateForm(createForm === "po" ? "" : "po")} className="rounded-lg bg-tabactive px-3 py-1.5 text-xs font-semibold text-white">
+                  {createForm === "po" ? "등록 닫기" : "+ PO 등록"}
+                </button>
+              </div>
+              {createForm === "po" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const vId = formState.poVendor || vendors[0]?.id;
+                    const item = itemsRef.find((i) => i.itemId === formState.poItem) || itemsRef[0];
+                    if (!vId || !item) return setError("공급사와 품목을 먼저 선택하세요.");
+                    void runAction("발주 등록", "/api/v1/purchase-orders", {
+                      vendorId: vId,
+                      poType: formState.poType || "GENERAL",
+                      companyCode,
+                      currency: formState.poCur || "KRW",
+                      lines: [{ lineNo: 1, itemId: item.itemId, orderedQty: Number(formState.poQty || 1), uom: item.baseUom || "EA", unitPrice: Number(formState.poPrice || 0) }],
+                    }).then(() => setCreateForm(""));
+                  }}
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-6"
+                >
+                  <select value={formState.poVendor || ""} onChange={(e) => setFormState((s) => ({ ...s, poVendor: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {vendors.map((v) => <option key={v.id} value={v.id}>{v.vendorName}</option>)}
+                  </select>
+                  <select value={formState.poItem || ""} onChange={(e) => setFormState((s) => ({ ...s, poItem: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {itemsRef.map((it) => <option key={it.itemId} value={it.itemId}>{it.itemCode} {it.itemName}</option>)}
+                  </select>
+                  <select value={formState.poType || "GENERAL"} onChange={(e) => setFormState((s) => ({ ...s, poType: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    <option value="GENERAL">GENERAL</option>
+                    <option value="IMPORT">IMPORT</option>
+                  </select>
+                  <input type="number" min="1" placeholder="수량" value={formState.poQty || "1"} onChange={(e) => setFormState((s) => ({ ...s, poQty: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <input type="number" min="0" placeholder="단가" value={formState.poPrice || ""} onChange={(e) => setFormState((s) => ({ ...s, poPrice: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">PO 저장</button>
+                </form>
+              )}
+              <ListReport title="발주 목록 (MM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.poNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })} emptyMessage={emptyText} onExportCsv={() => downloadCsv("purchase-orders.csv", ["발주번호", "유형", "상태", "통화"], purchaseOrders.map((r) => [r.poNo, r.poType, r.status, r.currency]))} columns={[{ key: "no", header: "발주번호", render: (r) => r.poNo }, { key: "t", header: "유형", render: (r) => r.poType }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>{r.status === "DRAFT" && <button type="button" onClick={() => void runAction("발주 승인", `/api/v1/purchase-orders/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button>}<button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">발주서 인쇄</button></div> }]} />
+            </div>
           )}
           {!selectedObj && tab === "procurement" && subKey === "pr" && (
-            <ListReport title="구매요청 (MM-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseRequests)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "PR번호", render: (r) => r.prNo }, { key: "q", header: "수량", align: "right", render: (r) => r.quantity }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => r.status === "DRAFT" ? <button type="button" onClick={() => void runAction("PR 승인", `/api/v1/purchase-requests/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button> : null }]} />
+            <div className="space-y-3">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setCreateForm(createForm === "pr" ? "" : "pr")} className="rounded-lg bg-tabactive px-3 py-1.5 text-xs font-semibold text-white">
+                  {createForm === "pr" ? "등록 닫기" : "+ PR 등록"}
+                </button>
+              </div>
+              {createForm === "pr" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const item = itemsRef.find((i) => i.itemId === formState.prItem) || itemsRef[0];
+                    if (!item) return setError("품목을 먼저 선택하세요.");
+                    void runAction("PR 등록", "/api/v1/purchase-requests", {
+                      itemId: item.itemId,
+                      companyCode,
+                      quantity: Number(formState.prQty || 1),
+                      uom: item.baseUom || "EA",
+                      reason: formState.prReason || "자재 보충 요청",
+                    }).then(() => setCreateForm(""));
+                  }}
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-4"
+                >
+                  <select value={formState.prItem || ""} onChange={(e) => setFormState((s) => ({ ...s, prItem: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {itemsRef.map((it) => <option key={it.itemId} value={it.itemId}>{it.itemCode} {it.itemName}</option>)}
+                  </select>
+                  <input type="number" min="1" placeholder="요청수량" value={formState.prQty || "1"} onChange={(e) => setFormState((s) => ({ ...s, prQty: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <input placeholder="요청사유" value={formState.prReason || ""} onChange={(e) => setFormState((s) => ({ ...s, prReason: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">PR 저장</button>
+                </form>
+              )}
+              <ListReport title="구매요청 (MM-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseRequests)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "PR번호", render: (r) => r.prNo }, { key: "q", header: "수량", align: "right", render: (r) => r.quantity }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => r.status === "DRAFT" ? <button type="button" onClick={() => void runAction("PR 승인", `/api/v1/purchase-requests/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button> : null }]} />
+            </div>
           )}
           {!selectedObj && tab === "procurement" && subKey === "inventory" && (
             <ListReport title="재고 현황 (MM-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("inventory.csv", ["창고", "품목ID", "현재고"], inventoryRows.map((r) => [r.warehouseCode, r.itemId, r.qtyOnHand]))} columns={[{ key: "wh", header: "창고", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
@@ -1376,7 +1583,41 @@ export default function ErpShellPage() {
             <ListReport title="품질 검사 (QM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inspections)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.inspectionNo, docStatus: r.verdict, data: r })} emptyMessage={emptyText} columns={[{ key: "no", header: "검사번호", render: (r) => r.inspectionNo }, { key: "t", header: "유형", render: (r) => r.inspectionType }, { key: "v", header: "판정", render: (r) => r.verdict }, { key: "s", header: "출처", render: (r) => r.source }]} />
           )}
           {!selectedObj && tab === "quality" && subKey === "capa" && (
-            <ListReport title="CAPA 조치 (QM-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(capas)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "CAPA번호", render: (r) => r.capaNo }, { key: "t", header: "제목", render: (r) => r.title }, { key: "st", header: "상태", render: (r) => r.status }]} />
+            <div className="space-y-3">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setCreateForm(createForm === "capa" ? "" : "capa")} className="rounded-lg bg-tabactive px-3 py-1.5 text-xs font-semibold text-white">
+                  {createForm === "capa" ? "등록 닫기" : "+ CAPA 등록"}
+                </button>
+              </div>
+              {createForm === "capa" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const item = itemsRef.find((i) => i.itemId === formState.capaItem) || itemsRef[0];
+                    if (!item || !formState.capaTitle?.trim()) return setError("품목과 제목을 입력하세요.");
+                    void runAction("CAPA 등록", "/api/v1/quality/capa", {
+                      itemId: item.itemId,
+                      capaType: formState.capaType || "CORRECTIVE",
+                      title: formState.capaTitle.trim(),
+                      actionPlan: formState.capaPlan || "원인 분석 및 재발 방지 대책 수립",
+                    }).then(() => setCreateForm(""));
+                  }}
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-5"
+                >
+                  <select value={formState.capaItem || ""} onChange={(e) => setFormState((s) => ({ ...s, capaItem: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {itemsRef.map((it) => <option key={it.itemId} value={it.itemId}>{it.itemCode} {it.itemName}</option>)}
+                  </select>
+                  <select value={formState.capaType || "CORRECTIVE"} onChange={(e) => setFormState((s) => ({ ...s, capaType: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    <option value="CORRECTIVE">CORRECTIVE</option>
+                    <option value="PREVENTIVE">PREVENTIVE</option>
+                  </select>
+                  <input placeholder="CAPA 제목" value={formState.capaTitle || ""} onChange={(e) => setFormState((s) => ({ ...s, capaTitle: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <input placeholder="조치계획" value={formState.capaPlan || ""} onChange={(e) => setFormState((s) => ({ ...s, capaPlan: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">CAPA 저장</button>
+                </form>
+              )}
+              <ListReport title="CAPA 조치 (QM-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(capas)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "CAPA번호", render: (r) => r.capaNo }, { key: "t", header: "제목", render: (r) => r.title }, { key: "st", header: "상태", render: (r) => r.status }]} />
+            </div>
           )}
           {!selectedObj && tab === "quality" && subKey === "udi" && (
             <ListReport title="UDI 메타 (QM-003 · MFDS)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(udis)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "a", header: "규제기관", render: (r) => r.authority }, { key: "d", header: "UDI-DI", render: (r) => r.udiDi }, { key: "s", header: "시리얼", render: (r) => r.serialNo ?? "-" }]} />
