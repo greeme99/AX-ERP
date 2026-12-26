@@ -31,11 +31,21 @@ fn mes_shipment_relay_from_env() -> Result<Option<MesShipmentRelay>, String> {
 }
 
 fn shipment_instruction_envelope(row: &OutboxRow) -> serde_json::Value {
+    let event_type = if row.event_type == event_types::SHIPMENT_INSTRUCTION_ISSUED_LEGACY {
+        event_types::SHIPMENT_INSTRUCTION_ISSUED
+    } else {
+        row.event_type.as_str()
+    };
+    let source = if event_type == event_types::SHIPMENT_INSTRUCTION_ISSUED {
+        "/domains/erp"
+    } else {
+        row.source.as_str()
+    };
     json!({
         "specversion": "1.0",
         "id": row.id,
-        "type": row.event_type,
-        "source": row.source,
+        "type": event_type,
+        "source": source,
         "time": row.time,
         "datacontenttype": "application/json",
         "data": row.payload,
@@ -101,7 +111,7 @@ async fn main() {
 
         for row in rows {
             let target = match row.event_type.as_str() {
-                event_types::SHIPMENT_INSTRUCTION_ISSUED => cfg.wms_goods_issue_relay_url.as_deref(),
+                event_types::SHIPMENT_INSTRUCTION_ISSUED | event_types::SHIPMENT_INSTRUCTION_ISSUED_LEGACY => cfg.wms_goods_issue_relay_url.as_deref(),
                 _ => None,
             };
 
@@ -157,11 +167,11 @@ async fn main() {
             let rows: Vec<OutboxRow> = match sqlx::query_as(
                 r#"SELECT id, type, source, time, payload
                    FROM erp.outbox
-                   WHERE type = $1 AND mes_published_at IS NULL AND archived_at IS NULL
+                   WHERE type = ANY($1) AND mes_published_at IS NULL AND archived_at IS NULL
                    ORDER BY created_at ASC
                    LIMIT 50"#,
             )
-            .bind(event_types::SHIPMENT_INSTRUCTION_ISSUED)
+            .bind(vec![event_types::SHIPMENT_INSTRUCTION_ISSUED, event_types::SHIPMENT_INSTRUCTION_ISSUED_LEGACY])
             .fetch_all(&pool)
             .await
             {
