@@ -113,6 +113,21 @@ pub struct CreateDemandForecastDto {
     pub actual_qty: Option<Decimal>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScmSopApprovedItemPayload {
+    pub item_id: Uuid,
+    pub period_key: String,
+    pub forecast_qty: Decimal,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScmSopApprovedPayload {
+    pub company_code: String,
+    pub items: Vec<ScmSopApprovedItemPayload>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ForecastAccuracySummary {

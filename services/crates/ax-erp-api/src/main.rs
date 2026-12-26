@@ -157,6 +157,10 @@ async fn main() {
         .route(
             "/internal/events/wms-stock-adjusted",
             post(wms_stock_adjusted),
+        )
+        .route(
+            "/internal/events/scm-sop-approved",
+            post(engineering_scm::scm_sop_approved_event),
         );
 
     let api_routes = Router::new()

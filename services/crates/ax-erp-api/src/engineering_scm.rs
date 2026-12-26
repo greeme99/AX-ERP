@@ -2,20 +2,21 @@ use std::collections::{HashMap, HashSet};
 
 use axum::{
     extract::{Extension, Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
 };
-use erp_core::{auth::Actor, next_code, AppError};
+use erp_core::{auth::Actor, claim_inbox_event, next_code, AppError, DomainEventEnvelope};
 use erp_domain::engineering_scm::{
     assert_eco_reviewable, compute_forecast_mape, compute_sop_gap, normalize_eco_change_type,
     BomTreeNode, CreateDemandForecastDto, CreateEcoRequestDto, DemandForecast, EcoRequest,
-    ForecastAccuracySummary, SopGapRow,
+    ForecastAccuracySummary, ScmSopApprovedPayload, SopGapRow,
 };
 use rust_decimal::Decimal;
+use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::AppState;
+use crate::{verify_internal_secret, AppState};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -317,4 +318,50 @@ async fn sop_view(State(state): State<AppState>) -> Result<Json<Vec<SopGapRow>>,
         .collect();
 
     Ok(Json(rows))
+}
+
+/// Idempotent consumer for AX-SCM `com.ax.scm.sop.approved.v1` events.
+pub async fn scm_sop_approved_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<DomainEventEnvelope<ScmSopApprovedPayload>>,
+) -> Result<Json<Value>, AppError> {
+    verify_internal_secret(&state, &headers)?;
+
+    let mut tx = state.pool.begin().await?;
+    if !claim_inbox_event(&mut tx, event.id, &event.event_type).await? {
+        tx.commit().await?;
+        return Ok(Json(json!({ "applied": false, "eventId": event.id })));
+    }
+
+    let mut inserted = 0usize;
+    for item in event.data.items {
+        if item.forecast_qty < Decimal::ZERO {
+            continue;
+        }
+        let forecast_no = next_code(&state.pool, "DEMAND_FORECAST").await?;
+        sqlx::query(
+            r#"
+            INSERT INTO erp.demand_forecasts
+                (id, forecast_no, item_id, company_code, period_key, forecast_qty)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            "#,
+        )
+        .bind(Uuid::now_v7())
+        .bind(forecast_no)
+        .bind(item.item_id)
+        .bind(&event.data.company_code)
+        .bind(&item.period_key)
+        .bind(item.forecast_qty)
+        .execute(&mut *tx)
+        .await?;
+        inserted += 1;
+    }
+
+    tx.commit().await?;
+    Ok(Json(json!({
+        "applied": true,
+        "eventId": event.id,
+        "insertedCount": inserted,
+    })))
 }
