@@ -73,6 +73,7 @@ dependencies = [
  "erp-core",
  "erp-domain",
  "erp-master-sync",
+ "reqwest",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -457,6 +458,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "erp-core",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sqlx",
