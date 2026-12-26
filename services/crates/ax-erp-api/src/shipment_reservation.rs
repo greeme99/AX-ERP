@@ -184,7 +184,7 @@ async fn create_reservation(
         .await?;
 
     let replay: Option<Header> = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
                   resolution_evidence_ref
            FROM erp.shipment_line_lot_reservations WHERE request_id = $1"#,
@@ -337,35 +337,59 @@ async fn create_reservation(
     let expires = Utc::now() + Duration::seconds(lease);
     sqlx::query(
         r#"INSERT INTO erp.shipment_line_lot_reservations
-           (id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+           (id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
             requested_qty, status, lease_expires_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,'RESERVED',$8)"#,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'RESERVED',$9)"#,
     )
     .bind(reservation_id)
     .bind(dto.request_id)
     .bind(line_id)
     .bind(item_id)
+    .bind(warehouse_id)
     .bind(&warehouse_code)
     .bind(&uom)
     .bind(quantity)
     .bind(expires)
     .execute(&mut *tx)
     .await?;
+    let mut evidence_allocations = Vec::new();
     for (idx, (lot_id, lot_no, qty)) in planned.into_iter().enumerate() {
+        let allocation_id = Uuid::now_v7();
         sqlx::query(
             r#"INSERT INTO erp.shipment_line_lot_reservation_items
                (id, reservation_id, lot_id, lot_no, allocation_order, reserved_qty)
                VALUES ($1,$2,$3,$4,$5,$6)"#,
         )
-        .bind(Uuid::now_v7())
+        .bind(allocation_id)
         .bind(reservation_id)
         .bind(lot_id)
-        .bind(lot_no)
+        .bind(&lot_no)
         .bind((idx + 1) as i32)
         .bind(qty)
         .execute(&mut *tx)
         .await?;
+        evidence_allocations.push(ShipmentLotReservationAllocationEvidence {
+            allocation_id,
+            lot_id,
+            lot_no,
+            allocation_order: (idx + 1) as i32,
+            reserved_qty: qty.to_string(),
+        });
     }
+    let evidence = ShipmentLotReservationEvidencePayload {
+        shipment_instruction_id,
+        shipment_instruction_line_id: line_id,
+        reservation_id,
+        request_id: dto.request_id,
+        item_id,
+        company_code,
+        warehouse_id,
+        warehouse_code,
+        uom: uom.clone(),
+        requested_qty: quantity.to_string(),
+        allocations: evidence_allocations,
+    };
+    enqueue_outbox(&mut tx, event_types::SHIPMENT_LOT_RESERVATION_CREATED, &evidence).await?;
     tx.commit().await?;
     Ok(Json(load_reservation(&state.pool, reservation_id).await?))
 }
@@ -402,7 +426,7 @@ async fn cancel_reservation(
     }
     let mut tx = state.pool.begin().await?;
     let current: Option<Header> = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
                   resolution_evidence_ref
            FROM erp.shipment_line_lot_reservations WHERE id = $1 FOR UPDATE"#,
@@ -485,7 +509,7 @@ pub async fn apply_reserved_issue(
         return Err(AppError::conflict("Inventory quantity changed", "ERP 재고 또는 회사 코드가 예약 출고를 허용하지 않습니다"));
     }
     let current: Option<Header> = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
                   resolution_evidence_ref
            FROM erp.shipment_line_lot_reservations WHERE id=$1 FOR UPDATE"#,
