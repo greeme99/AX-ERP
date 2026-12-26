@@ -122,6 +122,8 @@ export default function ErpShellPage() {
   const [warehousesRef, setWarehousesRef] = useState<any[]>([]);
   const [createForm, setCreateForm] = useState<string>("");
   const [formState, setFormState] = useState<Record<string, string>>({});
+  const [traceKey, setTraceKey] = useState<string>("");
+  const [traceRows, setTraceRows] = useState<any[]>([]);
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
   const [salesReturns, setSalesReturns] = useState<any[]>([]);
   const [pricePolicies, setPricePolicies] = useState<any[]>([]);
@@ -286,7 +288,7 @@ export default function ErpShellPage() {
         setApprovals(ap);
         setMdmSnap(snap);
       } else if (nextTab === "system") {
-        const [ap, ob, ib, snap] = await Promise.all([
+        const [ap, ob, ib, snap, it, wh] = await Promise.all([
           erpFetch<any[]>(
             `/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`,
             {},
@@ -295,11 +297,15 @@ export default function ErpShellPage() {
           erpFetch<any>("/api/v1/if-monitor/outbox", {}, activeToken),
           erpFetch<any>("/api/v1/if-monitor/inbox", {}, activeToken),
           erpFetch<any>("/api/v1/mdm/snapshot", {}, activeToken),
+          erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/warehouses", {}, activeToken).catch(() => []),
         ]);
         setApprovals(ap);
         setOutbox(ob);
         setInbox(ib);
         setMdmSnap(snap);
+        setItemsRef(Array.isArray(it) ? it : []);
+        setWarehousesRef(Array.isArray(wh) ? wh : []);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -375,6 +381,13 @@ export default function ErpShellPage() {
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    void loadTab(tab);
+    notify(`Context 전환: ${companyCode} · ${plantCode} · ${period}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyCode, plantCode, period]);
 
   async function handleAsk(e: React.FormEvent) {
     e.preventDefault();
@@ -1772,18 +1785,48 @@ export default function ErpShellPage() {
             <ListReport title="Inbox 소비 이력 (SY-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inbox?.items ?? [])} rowKey={(r) => r.eventId} emptyMessage={emptyText} columns={[{ key: "id", header: "Event ID", render: (r) => r.eventId }, { key: "t", header: "유형", render: (r) => r.type }, { key: "at", header: "처리시각", render: (r) => r.processedAt }]} />
           )}
           {!selectedObj && tab === "system" && subKey === "mdm" && (
-            mdmSnap ? (
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-                {Object.entries(mdmSnap.counts).map(([k, v]) => (
-                  <div key={k} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="text-xs uppercase text-slate-500">{k}</div>
-                    <div className="mt-1 text-2xl font-bold">{String(v)}</div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400">{emptyText}</div>
-            )
+            <div className="space-y-4">
+              {mdmSnap ? (
+                <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+                  {Object.entries(mdmSnap.counts).map(([k, v]) => (
+                    <div key={k} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                      <div className="text-xs uppercase text-slate-500">{k}</div>
+                      <div className="mt-1 text-2xl font-bold">{String(v)}</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400">{emptyText}</div>
+              )}
+              <ListReport
+                title="품목 마스터 (MD-001)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(itemsRef)}
+                rowKey={(r) => r.itemId}
+                emptyMessage={emptyText}
+                onExportCsv={() => downloadCsv("items.csv", ["품목코드", "품목명", "유형", "단위"], itemsRef.map((r) => [r.itemCode, r.itemName, r.itemType, r.baseUom]))}
+                columns={[
+                  { key: "code", header: "품목코드", render: (r) => r.itemCode },
+                  { key: "name", header: "품목명", render: (r) => r.itemName },
+                  { key: "type", header: "유형", render: (r) => r.itemType },
+                  { key: "uom", header: "단위", render: (r) => r.baseUom },
+                ]}
+              />
+              <ListReport
+                title="창고·로케이션 (MD-012)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(warehousesRef)}
+                rowKey={(r) => r.warehouseCode}
+                emptyMessage={emptyText}
+                columns={[
+                  { key: "code", header: "창고코드", render: (r) => r.warehouseCode },
+                  { key: "name", header: "창고명", render: (r) => r.warehouseName },
+                  { key: "cc", header: "법인", render: (r) => r.companyCode },
+                ]}
+              />
+            </div>
           )}
 
           {/* 신규 9대 영역 확장 화면 (실데이터 연결) */}
@@ -1852,11 +1895,57 @@ export default function ErpShellPage() {
               }
             />
           )}
-          {/* 확장 예정 표준 메뉴 안내 (EDI·금형/설비·전자세금계산서·성적서·감사추적·인사/총무) */}
+          {/* QM-011 추적성 조회(Genealogy) 실기능 */}
+          {!selectedObj && tab === "quality" && subKey === "audittrail" && (
+            <div className="space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!token || !traceKey.trim()) return;
+                  setError("");
+                  erpFetch<any[]>(`/api/v1/trace/genealogy/${encodeURIComponent(traceKey.trim())}`, {}, token)
+                    .then((res) => setTraceRows(Array.isArray(res) ? res : []))
+                    .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                }}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+              >
+                <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-xs font-bold text-tabactive">QM-011</span>
+                <input
+                  value={traceKey}
+                  onChange={(e) => setTraceKey(e.target.value)}
+                  placeholder="LOT / 시리얼 / 참조키 입력 (예: DEMO-LOT-000001)"
+                  className="min-w-[240px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-tabactive focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!token}
+                  className="rounded-lg bg-tabactive px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  역추적 조회
+                </button>
+              </form>
+              <ListReport
+                title="추적성 계보 (Genealogy · QM-011)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(traceRows)}
+                rowKey={(r) => r.id ?? `${r.parentKey}-${r.childKey}`}
+                emptyMessage={token ? "참조키를 입력해 역추적 조회하세요." : emptyText}
+                columns={[
+                  { key: "pt", header: "상위 유형", render: (r) => r.parentType ?? "-" },
+                  { key: "pk", header: "상위 키", render: (r) => r.parentKey ?? "-" },
+                  { key: "ct", header: "하위 유형", render: (r) => r.childType ?? "-" },
+                  { key: "ck", header: "하위 키", render: (r) => r.childKey ?? "-" },
+                ]}
+              />
+            </div>
+          )}
+
+          {/* 확장 예정 표준 메뉴 안내 (EDI·금형/설비·전자세금계산서·성적서·인사/총무) */}
           {!selectedObj && (
             (tab === "sales" && subKey === "edi") ||
             (tab === "production" && subKey === "equipment") ||
-            (tab === "quality" && ["coa", "audittrail"].includes(subKey)) ||
+            (tab === "quality" && subKey === "coa") ||
             (tab === "finance" && subKey === "etax") ||
             tab === "hr"
           ) && (
