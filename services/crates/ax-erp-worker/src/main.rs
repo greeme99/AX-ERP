@@ -167,11 +167,12 @@ async fn main() {
             let rows: Vec<OutboxRow> = match sqlx::query_as(
                 r#"SELECT id, type, source, time, payload
                    FROM erp.outbox
-                   WHERE type = ANY($1) AND mes_published_at IS NULL AND archived_at IS NULL
+                   WHERE (type = $1 OR type = $2) AND mes_published_at IS NULL AND archived_at IS NULL
                    ORDER BY created_at ASC
                    LIMIT 50"#,
             )
-            .bind(vec![event_types::SHIPMENT_INSTRUCTION_ISSUED, event_types::SHIPMENT_INSTRUCTION_ISSUED_LEGACY])
+            .bind(event_types::SHIPMENT_INSTRUCTION_ISSUED)
+            .bind(event_types::SHIPMENT_INSTRUCTION_ISSUED_LEGACY)
             .fetch_all(&pool)
             .await
             {
