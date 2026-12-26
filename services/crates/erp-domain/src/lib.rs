@@ -262,6 +262,32 @@ pub struct ShipmentInstructionPayload {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ShipmentLotReservationAllocationEvidence {
+    pub allocation_id: Uuid,
+    pub lot_id: Uuid,
+    pub lot_no: String,
+    pub allocation_order: i32,
+    pub reserved_qty: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShipmentLotReservationEvidencePayload {
+    pub shipment_instruction_id: Uuid,
+    pub shipment_instruction_line_id: Uuid,
+    pub reservation_id: Uuid,
+    pub request_id: Uuid,
+    pub item_id: Uuid,
+    pub company_code: String,
+    pub warehouse_id: Uuid,
+    pub warehouse_code: String,
+    pub uom: String,
+    pub requested_qty: String,
+    pub allocations: Vec<ShipmentLotReservationAllocationEvidence>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GoodsIssuePayload {
     pub ref_type: Option<String>,
     pub ref_id: Option<Uuid>,
