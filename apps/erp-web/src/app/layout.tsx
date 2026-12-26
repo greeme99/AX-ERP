@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Script from "next/script";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,10 +13,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="ko">
-      <body>
-        {children}
-        <Script src="http://localhost:3010/ax-common.js?v=3" strategy="afterInteractive" />
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
