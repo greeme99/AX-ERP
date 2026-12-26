@@ -196,7 +196,22 @@ def start_mtls_mes_server(temp_dir: str, real_mes_api_dir: str | None = None, re
             body = json.loads(self.rfile.read(length).decode("utf-8"))
             received.append({"path": self.path, "uris": uris, "body": body})
             # Force a retry once to prove the producer retries the same CloudEvent identity and content.
-            self.send_response(503 if len(received) == 1 else 204)
+            if len(received) == 1:
+                self.send_response(503)
+                self.end_headers()
+                return
+            if self.path == "/internal/erp/shipment-instruction-issued":
+                response = json.dumps({"outcome": "created", "linkStatus": "LINKED", "shipmentLinks": [
+                    {"lineId": line["lineId"], "shipmentId": "SHP-ERP-" + line["lineId"]}
+                    for line in body["data"]["lines"]
+                ]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+                return
+            self.send_response(202)
             self.end_headers()
 
         def log_message(self, format, *args):
@@ -517,6 +532,17 @@ def main() -> int:
         # Wave 1 O2C + Outbound FIFO LOT consumption (10 EA consumes LOT #1 (4) + LOT #2 (6))
         code, cust = http_json("POST", f"{base_url}/customers", {"customerName": "Wave1 E2E Customer", "companyCode": "AX01"}, auth_headers)
         check("POST /customers (RS256 JWT)", code == 201 and "id" in cust, f"{code} {cust}")
+        partner_id = str(uuid.uuid4())
+        mdm_customer_event = {"id": str(uuid.uuid4()), "type": "mdm.partner.upserted", "source": "/domains/mdm",
+                              "time": datetime.now(timezone.utc).isoformat(),
+                              "data": {"id": partner_id, "partnerCode": cust["customerCode"],
+                                       "partnerName": "Wave1 E2E Customer", "companyCode": "AX01",
+                                       "status": "ACTIVE", "version": 1,
+                                       "roles": [{"role": "CUSTOMER", "isActive": True}]}}
+        code, synced = http_json("POST", f"{base_url}/internal/events/mdm-partner-upserted", mdm_customer_event,
+                                 secret_headers)
+        check("versioned MDM CUSTOMER role projected to exact ERP customer", code == 200 and synced["applied"]
+              and psql_scalar(f"SELECT (mdm_partner_id='{partner_id}' AND mdm_version=1 AND customer_role_active)::text FROM erp.customers WHERE id='{cust['id']}'") == "true", f"{code} {synced}")
         code, so = http_json("POST", f"{base_url}/sales-orders", {
             "customerId": cust["id"], "companyCode": "AX01", "currency": "KRW",
             "lines": [{"lineNo": 1, "itemId": item_id, "quantity": "10", "uom": "EA", "unitPrice": "1000"}],
@@ -535,6 +561,32 @@ def main() -> int:
         check("ShipmentInstructionLine persisted", len(si_line_id) == 36, f"got '{si_line_id}'")
 
         reservation_path = f"{base_url}/shipment-instruction-lines/{si_line_id}/lot-reservations"
+        code, _ = http_json("POST", reservation_path, {"requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA"}, auth_headers)
+        check("FIFO reservation waits for durable MES-owned Shipment ID", code == 409, str(code))
+        deadline = time.time() + 30
+        mes_shipment_id = ""
+        while time.time() < deadline:
+            mes_shipment_id = psql_scalar(f"SELECT mes_shipment_id FROM erp.mes_shipment_line_links WHERE shipment_instruction_line_id='{si_line_id}'")
+            if mes_shipment_id:
+                break
+            time.sleep(0.2)
+        check("mTLS MES Shipment ID persisted before reservation", bool(mes_shipment_id), mes_shipment_id)
+        revoked = json.loads(json.dumps(mdm_customer_event))
+        revoked["id"] = str(uuid.uuid4())
+        revoked["data"]["version"] = 2
+        revoked["data"]["roles"][0]["isActive"] = False
+        code, _ = http_json("POST", f"{base_url}/internal/events/mdm-partner-upserted", revoked, secret_headers)
+        code_reserve, _ = http_json("POST", reservation_path, {"requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA"}, auth_headers)
+        check("revoked MDM CUSTOMER role blocks FIFO reservation", code == 200 and code_reserve == 409, str(code_reserve))
+        stale = json.loads(json.dumps(mdm_customer_event))
+        stale["id"] = str(uuid.uuid4())
+        http_json("POST", f"{base_url}/internal/events/mdm-partner-upserted", stale, secret_headers)
+        check("stale MDM version cannot restore CUSTOMER role", psql_scalar(f"SELECT customer_role_active::text FROM erp.customers WHERE id='{cust['id']}'") == "false")
+        restored = json.loads(json.dumps(mdm_customer_event))
+        restored["id"] = str(uuid.uuid4())
+        restored["data"]["version"] = 3
+        code, _ = http_json("POST", f"{base_url}/internal/events/mdm-partner-upserted", restored, secret_headers)
+        check("new active MDM CUSTOMER version restores reservation eligibility", code == 200)
         # ERP source masters, not a caller-supplied header, must agree on base UOM and active company/warehouse.
         psql_exec(f"UPDATE erp.item_references SET base_uom='KG' WHERE item_id='{item_id}'")
         code, _ = http_json("POST", reservation_path, {
@@ -591,6 +643,7 @@ def main() -> int:
                                    for result_code, body in reserve_results)
         check("Concurrent identical reservation request creates one stable allocation", code == 200 and concurrent_replay_ok
               and reservation["shipmentInstructionLineId"] == si_line_id
+              and reservation["mesShipmentId"] == mes_shipment_id
               and reservation["status"] == "RESERVED"
               and [Decimal(str(a["reservedQty"])) for a in reservation["allocations"]] == [Decimal("4"), Decimal("6")],
               f"{code} {reserve_results}")
@@ -610,6 +663,7 @@ def main() -> int:
                   f"ON sil.shipment_instruction_id=si.id WHERE sil.id='{si_line_id}'"
               ))
               and evidence["reservationId"] == reservation_id
+              and evidence["mesShipmentId"] == mes_shipment_id
               and evidence["requestId"] == reservation_request_id
               and evidence["itemId"] == item_id
               and evidence["warehouseId"] == wh_id
@@ -768,10 +822,11 @@ def main() -> int:
                       f"SELECT \"eventId\" = \"envelope\"->>'id' FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
                   ) == "t", mes_evidence)
             check("P66 unproven warehouse/Shipment join remains pending and not dispatchable",
-                  evidence_status == "PENDING:WMS_WAREHOUSE_UUID_PROJECTION_AND_MES_SHIPMENT_LINK_UNCONFIRMED",
+                  evidence_status == "PENDING:WMS_WAREHOUSE_UUID_PROJECTION_UNCONFIRMED",
                   evidence_status)
-            check("P66 event receipt created no MES shipment, allocation, or issue reservation",
-                  p66_mes_psql_scalar('SELECT (SELECT COUNT(*) FROM "Shipment") + (SELECT COUNT(*) FROM "ShipmentLineAllocation") + (SELECT COUNT(*) FROM "ShipmentIssueReservation")') == "0")
+            check("MES created exactly one source-linked Shipment without stock allocation or dispatch",
+                  p66_mes_psql_scalar(f'SELECT COUNT(*) FROM "ErpShipmentLineLink" WHERE "erpLineId"=\'{si_line_id}\' AND "shipmentId"=\'{mes_shipment_id}\'') == "1"
+                  and p66_mes_psql_scalar('SELECT (SELECT COUNT(*) FROM "ShipmentLineAllocation") + (SELECT COUNT(*) FROM "ShipmentIssueReservation")') == "0")
             actual_envelope = json.loads(p66_mes_psql_scalar(
                 f"SELECT \"envelope\"::text FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
             ))

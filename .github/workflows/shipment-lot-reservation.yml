@@ -12,11 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Checkout exact P65 MES receiver
+      - name: Checkout exact P68 MES Shipment receiver
         uses: actions/checkout@v4
         with:
           repository: greeme99/AX-MES
-          ref: b2a31c04a0bdd006a1691c9ed92c05b634b9850a
+          ref: 022958fdc6b6188718d1077e55eb207c483de934
           path: p66-mes
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
