@@ -2,7 +2,6 @@
 CREATE TABLE IF NOT EXISTS erp.shipment_line_lot_reservations (
     id UUID PRIMARY KEY,
     request_id UUID NOT NULL UNIQUE,
-    request_payload_hash CHAR(64) NOT NULL,
     shipment_instruction_line_id UUID NOT NULL REFERENCES erp.shipment_instruction_lines(id) ON DELETE RESTRICT,
     item_id UUID NOT NULL,
     warehouse_code VARCHAR(30) NOT NULL,
