@@ -513,11 +513,12 @@ async fn confirm_sales_order(
         .await?;
 
         si_event_lines.push(ShipmentInstructionEventLine {
-            line_id: si_line_id,
+            source_line_id: si_line_id,
             sales_order_line_id: line.id,
             item_id: line.item_id,
-            quantity: line.quantity.to_string(),
+            instructed_qty: line.quantity.to_string(),
             uom: line.uom.clone(),
+            lot_policy: "NONE".to_string(),
         });
         updated_lines.push(updated_line);
     }
@@ -546,7 +547,7 @@ async fn confirm_sales_order(
     let si_payload = ShipmentInstructionPayload {
         shipment_instruction_id: si_id,
         shipment_instruction_no: si_no,
-        version: 1,
+        source_version: 1,
         company_code: order.company_code.clone(),
         warehouse_code: dto.warehouse_code,
         sales_order_id: order.id,
