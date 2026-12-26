@@ -23,7 +23,7 @@ use erp_domain::{
     GoodsIssuePayload, Invoice, InvoiceEventLine, InvoiceLine, InvoicePayload, InvoiceWithLines,
     IssueInvoiceDto, PaginatedResponse, SalesOrder, SalesOrderEventLine, SalesOrderLine,
     SalesOrderPayload, SalesOrderWithLines, ShipmentInstructionEventLine,
-    ShipmentInstructionPayload,
+    ShipmentInstructionPayload, ShipmentCustomerEvidence,
 };
 use erp_master_sync::{
     handle_crm_handoff_requested, handle_item_deactivated, handle_item_upserted,
@@ -465,6 +465,20 @@ async fn confirm_sales_order(
     .await?
     .ok_or_else(|| AppError::conflict("Invalid state transition", "DRAFT 상태의 수주만 확정할 수 있습니다"))?;
 
+    // A local customer or an unversioned/vendor-only MDM record is not verified
+    // customer evidence. The old sales-order flow remains valid, but MES will
+    // not create a Shipment from its instruction event.
+    let customer_snapshot: Option<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        r#"SELECT id, mdm_partner_id, customer_code, customer_name FROM erp.customers
+           WHERE id=$1 AND company_code=$2 AND status='ACTIVE'
+             AND mdm_partner_id IS NOT NULL AND mdm_version > 0 AND customer_role_active=TRUE
+           FOR SHARE"#,
+    )
+    .bind(order.customer_id)
+    .bind(&order.company_code)
+    .fetch_optional(&mut *tx)
+    .await?;
+
     sqlx::query(
         r#"
         INSERT INTO erp.shipment_instructions
@@ -555,6 +569,9 @@ async fn confirm_sales_order(
         sales_order_id: order.id,
         requested_ship_at: ship_at,
         lines: si_event_lines,
+        customer: customer_snapshot.map(|(erp_customer_id, mdm_partner_id, customer_code, customer_name)| ShipmentCustomerEvidence {
+            erp_customer_id, mdm_partner_id, customer_code, customer_name,
+        }),
     };
     enqueue_outbox(&mut tx, event_types::SHIPMENT_INSTRUCTION_ISSUED, &si_payload).await?;
 

@@ -91,6 +91,7 @@ dependencies = [
  "chrono",
  "erp-core",
  "reqwest",
+ "rust_decimal",
  "serde_json",
  "sqlx",
  "tokio",

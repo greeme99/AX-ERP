@@ -77,6 +77,7 @@ struct CancelReservationDto {
 #[derive(Debug, FromRow)]
 struct Header {
     id: Uuid,
+    mes_shipment_id: Option<String>,
     request_id: Uuid,
     shipment_instruction_line_id: Uuid,
     item_id: Uuid,
@@ -106,6 +107,7 @@ struct AllocationView {
 #[serde(rename_all = "camelCase")]
 struct ReservationView {
     reservation_id: Uuid,
+    mes_shipment_id: Option<String>,
     request_id: Uuid,
     shipment_instruction_line_id: Uuid,
     item_id: Uuid,
@@ -123,7 +125,7 @@ struct ReservationView {
 
 async fn load_reservation(pool: &PgPool, id: Uuid) -> Result<ReservationView, AppError> {
     let h: Header = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
+        r#"SELECT id, mes_shipment_id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
                   resolution_evidence_ref
            FROM erp.shipment_line_lot_reservations WHERE id = $1"#,
@@ -142,6 +144,7 @@ async fn load_reservation(pool: &PgPool, id: Uuid) -> Result<ReservationView, Ap
     .await?;
     Ok(ReservationView {
         reservation_id: h.id,
+        mes_shipment_id: h.mes_shipment_id,
         request_id: h.request_id,
         shipment_instruction_line_id: h.shipment_instruction_line_id,
         item_id: h.item_id,
@@ -184,7 +187,7 @@ async fn create_reservation(
         .await?;
 
     let replay: Option<Header> = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
+        r#"SELECT id, mes_shipment_id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
                   resolution_evidence_ref
            FROM erp.shipment_line_lot_reservations WHERE request_id = $1"#,
@@ -227,6 +230,21 @@ async fn create_reservation(
     }
     if line_uom.trim().to_ascii_uppercase() != uom {
         return Err(AppError::conflict("UOM mismatch", "예약 UOM이 출하지시 라인 UOM과 일치하지 않습니다"));
+    }
+
+    let mes_link: Option<(String, Uuid, Uuid, Uuid, Uuid, String, String, String, Decimal)> = sqlx::query_as(
+        "SELECT mes_shipment_id, shipment_instruction_id, erp_customer_id, mdm_partner_id, item_id, company_code, warehouse_code, uom, instructed_qty FROM erp.mes_shipment_line_links WHERE shipment_instruction_line_id=$1 FOR SHARE",
+    ).bind(line_id).fetch_optional(&mut *tx).await?;
+    let Some((mes_shipment_id, linked_instruction_id, linked_customer_id, linked_mdm_id, linked_item_id, linked_company, linked_warehouse, linked_uom, linked_qty)) = mes_link else {
+        return Err(AppError::conflict("MES Shipment link pending", "검증된 MES Shipment ID가 ERP에 저장되기 전에는 LOT를 예약할 수 없습니다"));
+    };
+    let current_customer: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT c.id FROM erp.shipment_instructions si JOIN erp.sales_orders so ON so.id=si.sales_order_id JOIN erp.customers c ON c.id=so.customer_id WHERE si.id=$1 AND c.id=$2 AND c.mdm_partner_id=$3 AND c.mdm_version>0 AND c.customer_role_active=TRUE AND c.status='ACTIVE' AND c.company_code=$4 FOR SHARE OF c",
+    ).bind(shipment_instruction_id).bind(linked_customer_id).bind(linked_mdm_id).bind(&company_code).fetch_optional(&mut *tx).await?;
+    if current_customer.is_none() || linked_instruction_id != shipment_instruction_id || linked_item_id != item_id ||
+        linked_company != company_code || linked_warehouse != warehouse_code || linked_uom.trim().to_ascii_uppercase() != uom ||
+        linked_qty != instructed_qty || mes_shipment_id.trim().is_empty() {
+        return Err(AppError::conflict("MES Shipment link mismatch", "ERP 출하지시·고객·품목·창고와 MES Shipment 연결이 일치하지 않습니다"));
     }
 
     let item_master: Option<(String, String, String)> = sqlx::query_as(
@@ -338,8 +356,8 @@ async fn create_reservation(
     sqlx::query(
         r#"INSERT INTO erp.shipment_line_lot_reservations
            (id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
-            requested_qty, status, lease_expires_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'RESERVED',$9)"#,
+            requested_qty, status, lease_expires_at, mes_shipment_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'RESERVED',$9,$10)"#,
     )
     .bind(reservation_id)
     .bind(dto.request_id)
@@ -350,6 +368,7 @@ async fn create_reservation(
     .bind(&uom)
     .bind(quantity)
     .bind(expires)
+    .bind(&mes_shipment_id)
     .execute(&mut *tx)
     .await?;
     let mut evidence_allocations = Vec::new();
@@ -381,6 +400,7 @@ async fn create_reservation(
         shipment_instruction_version,
         shipment_instruction_line_id: line_id,
         reservation_id,
+        mes_shipment_id,
         request_id: dto.request_id,
         item_id,
         company_code,
@@ -427,7 +447,7 @@ async fn cancel_reservation(
     }
     let mut tx = state.pool.begin().await?;
     let current: Option<Header> = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
+        r#"SELECT id, mes_shipment_id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
                   resolution_evidence_ref
            FROM erp.shipment_line_lot_reservations WHERE id = $1 FOR UPDATE"#,
@@ -510,7 +530,7 @@ pub async fn apply_reserved_issue(
         return Err(AppError::conflict("Inventory quantity changed", "ERP 재고 또는 회사 코드가 예약 출고를 허용하지 않습니다"));
     }
     let current: Option<Header> = sqlx::query_as(
-        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
+        r#"SELECT id, mes_shipment_id, request_id, shipment_instruction_line_id, item_id, warehouse_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
                   resolution_evidence_ref
            FROM erp.shipment_line_lot_reservations WHERE id=$1 FOR UPDATE"#,

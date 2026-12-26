@@ -1,4 +1,4 @@
-use std::{fs, time::Duration};
+use std::{collections::HashMap, fs, time::Duration};
 
 use chrono::{DateTime, Utc};
 use erp_core::{event_types, init_db_pool, AppConfig};
@@ -79,6 +79,71 @@ struct OutboxRow {
     source: String,
     time: DateTime<Utc>,
     payload: Value,
+}
+
+// The mTLS HTTP status proves durable receipt, not that MES created a Shipment.
+// Persist the exact MES-owned links and the delivery marker in one ERP transaction.
+async fn persist_mes_shipment_links(pool: &sqlx::PgPool, row: &OutboxRow, ack: Value) -> Result<(), String> {
+    let payload = &row.payload;
+    let customer = payload.get("customer").ok_or("customer evidence absent")?;
+    let links = ack.get("shipmentLinks").and_then(Value::as_array).ok_or("MES links absent")?;
+    if ack.get("linkStatus").and_then(Value::as_str) != Some("LINKED") { return Err("MES shipment links pending".into()); }
+    let lines = payload.get("lines").and_then(Value::as_array).ok_or("ERP instruction lines absent")?;
+    if links.len() != lines.len() { return Err("MES link count differs from ERP lines".into()); }
+    let instruction_id = payload.get("shipmentInstructionId").and_then(Value::as_str).ok_or("instruction ID absent")?;
+    let erp_customer_id = customer.get("erpCustomerId").and_then(Value::as_str).ok_or("customer ID absent")?;
+    let mdm_partner_id = customer.get("mdmPartnerId").and_then(Value::as_str).ok_or("MDM partner ID absent")?;
+    let company = payload.get("companyCode").and_then(Value::as_str).ok_or("company absent")?;
+    let warehouse = payload.get("warehouseCode").and_then(Value::as_str).ok_or("warehouse absent")?;
+    let instruction_uuid = Uuid::parse_str(instruction_id).map_err(|e| e.to_string())?;
+    let customer_uuid = Uuid::parse_str(erp_customer_id).map_err(|e| e.to_string())?;
+    let mdm_uuid = Uuid::parse_str(mdm_partner_id).map_err(|e| e.to_string())?;
+    let mut by_line = HashMap::new();
+    for link in links {
+        let line_id = link.get("lineId").and_then(Value::as_str).ok_or("MES line ID absent")?;
+        let shipment_id = link.get("shipmentId").and_then(Value::as_str).ok_or("MES Shipment ID absent")?;
+        if shipment_id.trim().is_empty() || shipment_id.len() > 200 || by_line.insert(line_id, shipment_id).is_some() {
+            return Err("MES duplicate/invalid Shipment link".into());
+        }
+    }
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    for line in lines {
+        let line_id = line.get("lineId").and_then(Value::as_str).ok_or("ERP line ID absent")?;
+        let shipment_id = *by_line.get(line_id).ok_or("MES line link missing")?;
+        let item_id = line.get("itemId").and_then(Value::as_str).ok_or("ERP item ID absent")?;
+        let uom = line.get("uom").and_then(Value::as_str).ok_or("ERP UOM absent")?;
+        let quantity = line.get("quantity").and_then(Value::as_str).ok_or("ERP quantity absent")?;
+        let line_uuid = Uuid::parse_str(line_id).map_err(|e| e.to_string())?;
+        let item_uuid = Uuid::parse_str(item_id).map_err(|e| e.to_string())?;
+        let existing: Option<(String, Uuid, Uuid, Uuid, String, String, String, rust_decimal::Decimal)> = sqlx::query_as(
+            "SELECT mes_shipment_id, shipment_instruction_id, erp_customer_id, item_id, company_code, warehouse_code, uom, instructed_qty FROM erp.mes_shipment_line_links WHERE shipment_instruction_line_id=$1 FOR UPDATE"
+        ).bind(line_uuid).fetch_optional(&mut *tx).await.map_err(|e| e.to_string())?;
+        let qty = quantity.parse::<rust_decimal::Decimal>().map_err(|e| e.to_string())?;
+        if let Some(saved) = existing {
+            if saved != (shipment_id.to_owned(), instruction_uuid, customer_uuid, item_uuid, company.to_owned(), warehouse.to_owned(), uom.to_owned(), qty) {
+                return Err("MES Shipment link conflicts with persisted ERP link".into());
+            }
+        } else {
+            let line_exists: Option<(Uuid, Uuid, Uuid, String, rust_decimal::Decimal, String, String)> = sqlx::query_as(
+                "SELECT si.id, so.customer_id, sil.item_id, si.warehouse_code, sil.instructed_qty, sil.uom, so.company_code FROM erp.shipment_instruction_lines sil JOIN erp.shipment_instructions si ON si.id=sil.shipment_instruction_id JOIN erp.sales_orders so ON so.id=si.sales_order_id WHERE sil.id=$1"
+            ).bind(line_uuid).fetch_optional(&mut *tx).await.map_err(|e| e.to_string())?;
+            if line_exists != Some((instruction_uuid, customer_uuid, item_uuid, warehouse.to_owned(), qty, uom.to_owned(), company.to_owned())) {
+                return Err("ERP line differs from MES Shipment ACK".into());
+            }
+            let customer_ok: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM erp.customers WHERE id=$1 AND mdm_partner_id=$2 AND mdm_version>0 AND customer_role_active=TRUE AND status='ACTIVE' AND company_code=$3"
+            ).bind(customer_uuid).bind(mdm_uuid).bind(company).fetch_optional(&mut *tx).await.map_err(|e| e.to_string())?;
+            if customer_ok.is_none() { return Err("ERP MDM customer evidence revoked".into()); }
+            sqlx::query("INSERT INTO erp.mes_shipment_line_links (shipment_instruction_line_id,shipment_instruction_id,mes_shipment_id,erp_customer_id,mdm_partner_id,item_id,company_code,warehouse_code,uom,instructed_qty,event_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+                .bind(line_uuid).bind(instruction_uuid).bind(shipment_id).bind(customer_uuid).bind(mdm_uuid)
+                .bind(item_uuid).bind(company).bind(warehouse).bind(uom).bind(qty).bind(row.id)
+                .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+        }
+    }
+    sqlx::query("UPDATE erp.outbox SET mes_published_at=NOW(),mes_attempts=mes_attempts+1 WHERE id=$1")
+        .bind(row.id).execute(&mut *tx).await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tokio::main]
@@ -231,6 +296,7 @@ async fn main() {
                 r#"SELECT id, type, source, time, payload
                    FROM erp.outbox
                    WHERE (type = $1 OR type = $2) AND mes_published_at IS NULL AND archived_at IS NULL
+                     AND payload ? 'customer'
                    ORDER BY created_at ASC
                    LIMIT 50"#,
             )
@@ -249,10 +315,14 @@ async fn main() {
                 let envelope = shipment_instruction_envelope(&row);
                 match mes.client.post(&mes.url).json(&envelope).send().await {
                     Ok(resp) if resp.status().is_success() => {
-                        let _ = sqlx::query(
-                            "UPDATE erp.outbox SET mes_published_at = NOW(), mes_attempts = mes_attempts + 1 WHERE id = $1",
-                        ).bind(row.id).execute(&pool).await;
-                        tracing::info!(event_id = %row.id, "ERP shipment instruction acknowledged by MES mTLS listener");
+                        let result = match resp.json::<Value>().await {
+                            Ok(ack) => persist_mes_shipment_links(&pool, &row, ack).await,
+                            Err(err) => Err(err.to_string()),
+                        };
+                        match result {
+                            Ok(()) => tracing::info!(event_id = %row.id, "MES Shipment IDs persisted before ERP LOT reservation"),
+                            Err(err) => tracing::warn!(event_id = %row.id, error = %err, "MES Shipment link was not verified; retrying same event"),
+                        }
                     }
                     Ok(resp) => {
                         tracing::warn!(event_id = %row.id, status = %resp.status(), "MES shipment-instruction relay returned non-2xx");

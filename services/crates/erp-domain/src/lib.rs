@@ -258,6 +258,17 @@ pub struct ShipmentInstructionPayload {
     pub sales_order_id: Uuid,
     pub requested_ship_at: DateTime<Utc>,
     pub lines: Vec<ShipmentInstructionEventLine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer: Option<ShipmentCustomerEvidence>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShipmentCustomerEvidence {
+    pub erp_customer_id: Uuid,
+    pub mdm_partner_id: Uuid,
+    pub customer_code: String,
+    pub customer_name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -277,6 +288,7 @@ pub struct ShipmentLotReservationEvidencePayload {
     pub shipment_instruction_version: i32,
     pub shipment_instruction_line_id: Uuid,
     pub reservation_id: Uuid,
+    pub mes_shipment_id: String,
     pub request_id: Uuid,
     pub item_id: Uuid,
     pub company_code: String,
