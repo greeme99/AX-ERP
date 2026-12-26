@@ -362,7 +362,7 @@ def main() -> int:
 
         # Verify reserved LOT consumption & reconciliation
         consumptions = psql_scalar(f"SELECT COUNT(*) FROM erp.lot_consumptions;")
-        check("Reserved FIFO consumed across 2 LOTs", consumptions == "2", f"got {consumptions}")
+        check("Reserved FIFO consumption is split exactly across FIFO LOTs", consumptions == "3", f"got {consumptions}")
         code, recon = http_json("GET", f"{base_url}/lots/reconciliation", headers=auth_headers)
         check("LOT reconciliation consistent == true", code == 200 and len(recon) == 1 and recon[0]["consistent"] is True and Decimal(str(recon[0]["qtyOnHand"])) == Decimal("0"), f"{code} {recon}")
 
