@@ -1,5 +1,6 @@
 mod inventory;
 mod procurement;
+mod shipment_reservation;
 
 use std::{collections::HashMap, net::SocketAddr, str::FromStr};
 
@@ -108,6 +109,7 @@ async fn main() {
         .route("/invoices/:id", get(get_invoice))
         .merge(procurement::routes())
         .merge(inventory::routes())
+        .merge(shipment_reservation::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 
     let internal_routes = Router::new()
@@ -616,8 +618,10 @@ async fn cancel_sales_order(
 
 async fn wms_goods_issue(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(event): Json<DomainEventEnvelope<GoodsIssuePayload>>,
 ) -> Result<Json<SyncResult>, AppError> {
+    verify_internal_secret(&state, &headers)?;
     let p = event.data;
     if p.ref_type.as_deref() != Some("SHIPMENT_INSTRUCTION") {
         return Ok(Json(SyncResult { applied: false }));
@@ -696,16 +700,36 @@ async fn wms_goods_issue(
     .fetch_one(&mut *tx)
     .await?;
 
-    inventory::record_issue_fifo_lots(
-        &mut tx,
-        &si_row.0,
-        so_line.item_id,
-        &order.company_code,
-        qty,
-        "GOODS_ISSUE",
-        event.id,
-    )
-    .await?;
+    if let Some(reservation_id) = p.reservation_id {
+        shipment_reservation::apply_reserved_issue(
+            &mut tx,
+            reservation_id,
+            si_line_id,
+            so_line.item_id,
+            &si_row.0,
+            &order.company_code,
+            qty,
+            event.id,
+        )
+        .await?;
+    } else {
+        if shipment_reservation::has_active_line_reservation(&mut tx, si_line_id).await? {
+            return Err(AppError::conflict(
+                "Shipment line reserved",
+                "활성 FIFO LOT 예약이 있는 출하지시는 예약 ID를 지정해야 합니다",
+            ));
+        }
+        inventory::record_issue_fifo_lots(
+            &mut tx,
+            &si_row.0,
+            so_line.item_id,
+            &order.company_code,
+            qty,
+            "GOODS_ISSUE",
+            event.id,
+        )
+        .await?;
+    }
 
     let si_pairs: Vec<(Decimal, Decimal)> = sqlx::query_as(
         "SELECT instructed_qty, issued_qty FROM erp.shipment_instruction_lines WHERE shipment_instruction_id = $1",

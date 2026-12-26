@@ -1,0 +1,23 @@
+name: ERP FIFO shipment LOT reservation E2E
+on:
+  pull_request:
+    paths:
+      - 'services/**'
+      - '.github/workflows/shipment-lot-reservation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-postgres-o2c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Build ERP API and run isolated PostgreSQL O2C plus FIFO reservation E2E
+        run: bash services/tests/e2e/run_wave1_o2c_e2e.sh
+        env:
+          ERP_SHIPMENT_LOT_RESERVATION_LEASE_SECONDS: '120'

@@ -19,13 +19,35 @@ cargo build --manifest-path "${SERVICES_DIR}/Cargo.toml" --bin ax-erp-api --bin 
 echo "[2/4] Starting ephemeral PostgreSQL 16..."
 docker compose -f "${COMPOSE_FILE}" up -d --wait
 
-echo "[3/4] Applying SQL migrations (0001_wave1_o2c, 0002_procurement_mm, 0003_inventory_lot)..."
+echo "[3/4] Applying SQL migrations and checking P58 additive preservation..."
 docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
   < "${SERVICES_DIR}/migrations/0001_wave1_o2c.sql"
 docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
   < "${SERVICES_DIR}/migrations/0002_procurement_mm.sql"
 docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
   < "${SERVICES_DIR}/migrations/0003_inventory_lot.sql"
+docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e <<'SQL'
+INSERT INTO erp.inventory (id, warehouse_code, item_id, company_code, qty_on_hand)
+VALUES ('00000000-0000-4000-8000-000000000058', 'P58-SEED-WH',
+        '00000000-0000-4000-8000-000000000059', 'AX01', 5);
+INSERT INTO erp.lots (id, lot_no, warehouse_code, item_id, initial_qty, remaining_qty, ref_type)
+VALUES ('00000000-0000-4000-8000-000000000060', 'P58-MIGRATION-LOT', 'P58-SEED-WH',
+        '00000000-0000-4000-8000-000000000059', 5, 5, 'MIGRATION_TEST');
+SQL
+
+docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
+  < "${SERVICES_DIR}/migrations/0004_shipment_line_lot_reservations.sql"
+docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e <<'SQL'
+DO $$
+BEGIN
+  IF (SELECT qty_on_hand FROM erp.inventory WHERE warehouse_code='P58-SEED-WH') <> 5
+     OR (SELECT remaining_qty FROM erp.lots WHERE lot_no='P58-MIGRATION-LOT') <> 5 THEN
+    RAISE EXCEPTION 'P58 migration changed seeded inventory or LOT rows';
+  END IF;
+END $$;
+DELETE FROM erp.lots WHERE lot_no='P58-MIGRATION-LOT';
+DELETE FROM erp.inventory WHERE warehouse_code='P58-SEED-WH';
+SQL
 
 echo "[4/4] Running Wave 1 O2C + Keycloak RS256 JWKS E2E suite..."
 python3 "${SCRIPT_DIR}/wave1_o2c_e2e.py"

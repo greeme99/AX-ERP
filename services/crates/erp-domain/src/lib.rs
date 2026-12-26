@@ -266,6 +266,8 @@ pub struct GoodsIssuePayload {
     pub ref_type: Option<String>,
     pub ref_id: Option<Uuid>,
     pub quantity: String,
+    #[serde(default)]
+    pub reservation_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

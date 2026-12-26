@@ -1,0 +1,587 @@
+use std::str::FromStr;
+
+use axum::{
+    extract::{Extension, Path, State},
+    routing::{get, post},
+    Json, Router,
+};
+use chrono::{Duration, Utc};
+use erp_core::{auth::Actor, AppError};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::AppState;
+
+const ACTIVE_STATUSES: &[&str] = &[
+    "RESERVED",
+    "DISPATCH_STARTED",
+    "PARTIALLY_ISSUED",
+    "RECONCILIATION_REQUIRED",
+];
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/shipment-instruction-lines/:line_id/lot-reservations",
+            post(create_reservation),
+        )
+        .route(
+            "/shipment-lot-reservations/:reservation_id",
+            get(get_reservation),
+        )
+        .route(
+            "/shipment-lot-reservations/:reservation_id/begin-dispatch",
+            post(begin_dispatch),
+        )
+        .route(
+            "/shipment-lot-reservations/:reservation_id/cancel",
+            post(cancel_reservation),
+        )
+}
+
+fn require_any_role(actor: &Option<Extension<Actor>>, roles: &[&str]) -> Result<(), AppError> {
+    if let Some(Extension(actor)) = actor {
+        actor.require_any_role(roles)?;
+    }
+    Ok(())
+}
+
+fn lease_seconds() -> Result<i64, AppError> {
+    let raw = std::env::var("ERP_SHIPMENT_LOT_RESERVATION_LEASE_SECONDS")
+        .map_err(|_| AppError::conflict("Reservation disabled", "출하 LOT 예약 임대시간이 설정되지 않았습니다"))?;
+    let value = raw.parse::<i64>()
+        .map_err(|_| AppError::bad_request("출하 LOT 예약 임대시간 설정이 올바르지 않습니다"))?;
+    if !(1..=86_400).contains(&value) {
+        return Err(AppError::bad_request("출하 LOT 예약 임대시간은 1~86400초여야 합니다"));
+    }
+    Ok(value)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateReservationDto {
+    request_id: Uuid,
+    quantity: String,
+    uom: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CancelReservationDto {
+    no_issue_evidence_ref: String,
+}
+
+#[derive(Debug, FromRow)]
+struct Header {
+    id: Uuid,
+    request_id: Uuid,
+    shipment_instruction_line_id: Uuid,
+    item_id: Uuid,
+    warehouse_code: String,
+    uom: String,
+    requested_qty: Decimal,
+    issued_qty: Decimal,
+    status: String,
+    lease_expires_at: chrono::DateTime<Utc>,
+    dispatch_started_at: Option<chrono::DateTime<Utc>>,
+    resolution_evidence_ref: Option<String>,
+}
+
+#[derive(Debug, FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AllocationView {
+    allocation_id: Uuid,
+    lot_id: Uuid,
+    lot_no: String,
+    allocation_order: i32,
+    reserved_qty: Decimal,
+    issued_qty: Decimal,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReservationView {
+    reservation_id: Uuid,
+    request_id: Uuid,
+    shipment_instruction_line_id: Uuid,
+    item_id: Uuid,
+    warehouse_code: String,
+    uom: String,
+    requested_qty: Decimal,
+    issued_qty: Decimal,
+    status: String,
+    lease_expires_at: chrono::DateTime<Utc>,
+    dispatch_started_at: Option<chrono::DateTime<Utc>>,
+    resolution_evidence_ref: Option<String>,
+    allocations: Vec<AllocationView>,
+}
+
+async fn load_reservation(pool: &PgPool, id: Uuid) -> Result<ReservationView, AppError> {
+    let h: Header = sqlx::query_as(
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+                  requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
+                  resolution_evidence_ref
+           FROM erp.shipment_line_lot_reservations WHERE id = $1"#,
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("출하 LOT 예약을 찾을 수 없습니다"))?;
+    let allocations = sqlx::query_as::<_, AllocationView>(
+        r#"SELECT id AS allocation_id, lot_id, lot_no, allocation_order, reserved_qty, issued_qty
+           FROM erp.shipment_line_lot_reservation_items
+           WHERE reservation_id = $1 ORDER BY allocation_order"#,
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    Ok(ReservationView {
+        reservation_id: h.id,
+        request_id: h.request_id,
+        shipment_instruction_line_id: h.shipment_instruction_line_id,
+        item_id: h.item_id,
+        warehouse_code: h.warehouse_code,
+        uom: h.uom,
+        requested_qty: h.requested_qty,
+        issued_qty: h.issued_qty,
+        status: h.status,
+        lease_expires_at: h.lease_expires_at,
+        dispatch_started_at: h.dispatch_started_at,
+        resolution_evidence_ref: h.resolution_evidence_ref,
+        allocations,
+    })
+}
+
+async fn create_reservation(
+    State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
+    Path(line_id): Path<Uuid>,
+    Json(dto): Json<CreateReservationDto>,
+) -> Result<Json<ReservationView>, AppError> {
+    require_any_role(&actor, &["erp:operator", "erp:supervisor", "erp:admin"])?;
+    let lease = lease_seconds()?;
+    let quantity = Decimal::from_str(dto.quantity.trim())
+        .map_err(|_| AppError::bad_request("유효하지 않은 출하 예약 수량입니다"))?;
+    if quantity <= Decimal::ZERO || quantity.scale() > 3 {
+        return Err(AppError::bad_request("출하 예약 수량은 소수 3자리까지의 양수여야 합니다"));
+    }
+    let uom = dto.uom.trim().to_ascii_uppercase();
+    if uom.is_empty() || uom.len() > 10 {
+        return Err(AppError::bad_request("출하 예약 UOM이 올바르지 않습니다"));
+    }
+
+    let mut tx = state.pool.begin().await?;
+    // Serialize identical idempotency keys even when neither request has inserted a row yet.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(dto.request_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+
+    let replay: Option<Header> = sqlx::query_as(
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+                  requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
+                  resolution_evidence_ref
+           FROM erp.shipment_line_lot_reservations WHERE request_id = $1"#,
+    )
+    .bind(dto.request_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(existing) = replay {
+        if existing.shipment_instruction_line_id != line_id
+            || existing.requested_qty != quantity
+            || existing.uom != uom
+        {
+            return Err(AppError::conflict(
+                "Idempotency conflict",
+                "동일 예약 요청 ID에 다른 출하지시 라인, 수량 또는 UOM이 사용되었습니다",
+            ));
+        }
+        let id = existing.id;
+        tx.commit().await?;
+        return Ok(Json(load_reservation(&state.pool, id).await?));
+    }
+
+    let line: Option<(Uuid, Decimal, Decimal, String, String, String)> = sqlx::query_as(
+        r#"SELECT sil.item_id, sil.instructed_qty, sil.issued_qty, sil.uom,
+                  si.warehouse_code, si.status
+           FROM erp.shipment_instruction_lines sil
+           JOIN erp.shipment_instructions si ON si.id = sil.shipment_instruction_id
+           WHERE sil.id = $1
+           FOR UPDATE OF sil, si"#,
+    )
+    .bind(line_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((item_id, instructed_qty, issued_qty, line_uom, warehouse_code, si_status)) = line else {
+        return Err(AppError::not_found("출하지시 라인을 찾을 수 없습니다"));
+    };
+    if si_status == "CANCELLED" || si_status == "COMPLETED" {
+        return Err(AppError::conflict("Invalid shipment state", "취소 또는 완료된 출하지시는 예약할 수 없습니다"));
+    }
+    if line_uom.trim().to_ascii_uppercase() != uom {
+        return Err(AppError::conflict("UOM mismatch", "예약 UOM이 출하지시 라인 UOM과 일치하지 않습니다"));
+    }
+
+    let active_line_reserved: (Decimal,) = sqlx::query_as(
+        r#"SELECT COALESCE(SUM(requested_qty - issued_qty), 0)
+           FROM erp.shipment_line_lot_reservations
+           WHERE shipment_instruction_line_id = $1 AND status = ANY($2)"#,
+    )
+    .bind(line_id)
+    .bind(ACTIVE_STATUSES)
+    .fetch_one(&mut *tx)
+    .await?;
+    let line_available = instructed_qty - issued_qty - active_line_reserved.0;
+    if quantity > line_available {
+        return Err(AppError::conflict("Line quantity exceeded", "예약 수량이 출하지시 라인의 미출고 수량을 초과합니다"));
+    }
+
+    let inventory_row: Option<(Decimal,)> = sqlx::query_as(
+        "SELECT qty_on_hand FROM erp.inventory WHERE warehouse_code=$1 AND item_id=$2 FOR UPDATE",
+    )
+    .bind(&warehouse_code)
+    .bind(item_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((on_hand,)) = inventory_row else {
+        return Err(AppError::conflict("Inventory missing", "출하 품목의 ERP 창고 재고 원장이 없습니다"));
+    };
+    let active_item_reserved: (Decimal,) = sqlx::query_as(
+        r#"SELECT COALESCE(SUM(requested_qty - issued_qty), 0)
+           FROM erp.shipment_line_lot_reservations
+           WHERE warehouse_code=$1 AND item_id=$2 AND status = ANY($3)"#,
+    )
+    .bind(&warehouse_code)
+    .bind(item_id)
+    .bind(ACTIVE_STATUSES)
+    .fetch_one(&mut *tx)
+    .await?;
+    if quantity > on_hand - active_item_reserved.0 {
+        return Err(AppError::conflict("Inventory quantity exceeded", "예약 수량이 창고 품목별 미예약 ERP 재고를 초과합니다"));
+    }
+
+    let lots: Vec<(Uuid, String, Decimal)> = sqlx::query_as(
+        r#"SELECT id, lot_no, remaining_qty FROM erp.lots
+           WHERE warehouse_code = $1 AND item_id = $2 AND remaining_qty > 0
+           ORDER BY received_at ASC, id ASC
+           FOR UPDATE"#,
+    )
+    .bind(&warehouse_code)
+    .bind(item_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut planned = Vec::new();
+    let mut remaining = quantity;
+    for (lot_id, lot_no, remaining_qty) in lots {
+        let reserved: (Decimal,) = sqlx::query_as(
+            r#"SELECT COALESCE(SUM(ri.reserved_qty - ri.issued_qty), 0)
+               FROM erp.shipment_line_lot_reservation_items ri
+               JOIN erp.shipment_line_lot_reservations r ON r.id = ri.reservation_id
+               WHERE ri.lot_id = $1 AND r.status = ANY($2)"#,
+        )
+        .bind(lot_id)
+        .bind(ACTIVE_STATUSES)
+        .fetch_one(&mut *tx)
+        .await?;
+        let available = (remaining_qty - reserved.0).max(Decimal::ZERO);
+        let take = available.min(remaining);
+        if take > Decimal::ZERO {
+            planned.push((lot_id, lot_no, take));
+            remaining -= take;
+        }
+        if remaining <= Decimal::ZERO {
+            break;
+        }
+    }
+    if remaining > Decimal::ZERO {
+        return Err(AppError::conflict("Insufficient LOT quantity", "FIFO LOT 잔량에서 예약 수량을 확보할 수 없습니다"));
+    }
+
+    let reservation_id = Uuid::now_v7();
+    let expires = Utc::now() + Duration::seconds(lease);
+    sqlx::query(
+        r#"INSERT INTO erp.shipment_line_lot_reservations
+           (id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+            requested_qty, status, lease_expires_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'RESERVED',$8)"#,
+    )
+    .bind(reservation_id)
+    .bind(dto.request_id)
+    .bind(line_id)
+    .bind(item_id)
+    .bind(&warehouse_code)
+    .bind(&uom)
+    .bind(quantity)
+    .bind(expires)
+    .execute(&mut *tx)
+    .await?;
+    for (idx, (lot_id, lot_no, qty)) in planned.into_iter().enumerate() {
+        sqlx::query(
+            r#"INSERT INTO erp.shipment_line_lot_reservation_items
+               (id, reservation_id, lot_id, lot_no, allocation_order, reserved_qty)
+               VALUES ($1,$2,$3,$4,$5,$6)"#,
+        )
+        .bind(Uuid::now_v7())
+        .bind(reservation_id)
+        .bind(lot_id)
+        .bind(lot_no)
+        .bind((idx + 1) as i32)
+        .bind(qty)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(load_reservation(&state.pool, reservation_id).await?))
+}
+
+async fn get_reservation(
+    State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
+    Path(reservation_id): Path<Uuid>,
+) -> Result<Json<ReservationView>, AppError> {
+    require_any_role(&actor, &["erp:operator", "erp:supervisor", "erp:admin"])?;
+    Ok(Json(load_reservation(&state.pool, reservation_id).await?))
+}
+
+async fn begin_dispatch(
+    State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
+    Path(reservation_id): Path<Uuid>,
+) -> Result<Json<ReservationView>, AppError> {
+    require_any_role(&actor, &["erp:operator", "erp:supervisor", "erp:admin"])?;
+    let mut tx = state.pool.begin().await?;
+    let current: Option<Header> = sqlx::query_as(
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+                  requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
+                  resolution_evidence_ref
+           FROM erp.shipment_line_lot_reservations WHERE id = $1 FOR UPDATE"#,
+    )
+    .bind(reservation_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(current) = current else { return Err(AppError::not_found("출하 LOT 예약을 찾을 수 없습니다")); };
+    if current.status == "DISPATCH_STARTED" {
+        tx.commit().await?;
+        return Ok(Json(load_reservation(&state.pool, reservation_id).await?));
+    }
+    if current.status != "RESERVED" {
+        return Err(AppError::conflict("Invalid reservation state", "예약은 RESERVED 상태에서만 출고 시작할 수 있습니다"));
+    }
+    if current.lease_expires_at <= Utc::now() {
+        sqlx::query(
+            r#"UPDATE erp.shipment_line_lot_reservations
+               SET status='RECONCILIATION_REQUIRED', updated_at=NOW() WHERE id=$1"#,
+        )
+        .bind(reservation_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Err(AppError::conflict("Reservation expired", "임대가 만료되어 대사 전에는 출고를 시작할 수 없습니다"));
+    }
+    sqlx::query(
+        r#"UPDATE erp.shipment_line_lot_reservations
+           SET status='DISPATCH_STARTED', dispatch_started_at=NOW(), updated_at=NOW()
+           WHERE id=$1"#,
+    )
+    .bind(reservation_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(load_reservation(&state.pool, reservation_id).await?))
+}
+
+async fn cancel_reservation(
+    State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
+    Path(reservation_id): Path<Uuid>,
+    Json(dto): Json<CancelReservationDto>,
+) -> Result<Json<ReservationView>, AppError> {
+    require_any_role(&actor, &["erp:supervisor", "erp:admin"])?;
+    let evidence = dto.no_issue_evidence_ref.trim();
+    if evidence.is_empty() || evidence.len() > 500 {
+        return Err(AppError::bad_request("실물 미이동 증거 참조가 필요합니다"));
+    }
+    let mut tx = state.pool.begin().await?;
+    let current: Option<Header> = sqlx::query_as(
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+                  requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
+                  resolution_evidence_ref
+           FROM erp.shipment_line_lot_reservations WHERE id = $1 FOR UPDATE"#,
+    )
+    .bind(reservation_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(current) = current else { return Err(AppError::not_found("출하 LOT 예약을 찾을 수 없습니다")); };
+    if current.status == "CANCELLED" {
+        if current.resolution_evidence_ref.as_deref() != Some(evidence) {
+            return Err(AppError::conflict("Idempotency conflict", "취소 재시도 증거가 기존 결과와 다릅니다"));
+        }
+        tx.commit().await?;
+        return Ok(Json(load_reservation(&state.pool, reservation_id).await?));
+    }
+    if current.status != "RESERVED" || current.dispatch_started_at.is_some() {
+        return Err(AppError::conflict("Dispatch already started", "출고 시작 또는 대사 상태의 예약은 취소할 수 없습니다"));
+    }
+    if current.lease_expires_at <= Utc::now() {
+        sqlx::query(
+            r#"UPDATE erp.shipment_line_lot_reservations
+               SET status='RECONCILIATION_REQUIRED', updated_at=NOW() WHERE id=$1"#,
+        )
+        .bind(reservation_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Err(AppError::conflict("Reservation expired", "임대 만료 후에는 미이동 결과를 대사해야 합니다"));
+    }
+    sqlx::query(
+        r#"UPDATE erp.shipment_line_lot_reservations
+           SET status='CANCELLED', resolution_evidence_ref=$2, updated_at=NOW() WHERE id=$1"#,
+    )
+    .bind(reservation_id)
+    .bind(evidence)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(load_reservation(&state.pool, reservation_id).await?))
+}
+
+pub async fn has_active_line_reservation(
+    tx: &mut Transaction<'_, Postgres>,
+    line_id: Uuid,
+) -> Result<bool, AppError> {
+    let (found,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM erp.shipment_line_lot_reservations WHERE shipment_instruction_line_id=$1 AND status = ANY($2))",
+    )
+    .bind(line_id)
+    .bind(ACTIVE_STATUSES)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(found)
+}
+
+pub async fn apply_reserved_issue(
+    tx: &mut Transaction<'_, Postgres>,
+    reservation_id: Uuid,
+    line_id: Uuid,
+    item_id: Uuid,
+    warehouse_code: &str,
+    company_code: &str,
+    qty: Decimal,
+    event_id: Uuid,
+) -> Result<(), AppError> {
+    if qty <= Decimal::ZERO || qty.scale() > 3 {
+        return Err(AppError::bad_request("출고 수량은 소수 3자리까지의 양수여야 합니다"));
+    }
+    let inventory_row: Option<(Decimal, String)> = sqlx::query_as(
+        "SELECT qty_on_hand, company_code FROM erp.inventory WHERE warehouse_code=$1 AND item_id=$2 FOR UPDATE",
+    )
+    .bind(warehouse_code)
+    .bind(item_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((on_hand, inventory_company)) = inventory_row else {
+        return Err(AppError::conflict("Inventory missing", "출하 품목의 ERP 창고 재고 원장이 없습니다"));
+    };
+    if inventory_company != company_code || on_hand < qty {
+        return Err(AppError::conflict("Inventory quantity changed", "ERP 재고 또는 회사 코드가 예약 출고를 허용하지 않습니다"));
+    }
+    let current: Option<Header> = sqlx::query_as(
+        r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
+                  requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
+                  resolution_evidence_ref
+           FROM erp.shipment_line_lot_reservations WHERE id=$1 FOR UPDATE"#,
+    )
+    .bind(reservation_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(current) = current else { return Err(AppError::not_found("출하 LOT 예약을 찾을 수 없습니다")); };
+    if current.shipment_instruction_line_id != line_id
+        || current.item_id != item_id
+        || current.warehouse_code != warehouse_code
+    {
+        return Err(AppError::conflict("Reservation mismatch", "출고 이벤트의 라인, 품목 또는 창고가 예약과 다릅니다"));
+    }
+    if current.dispatch_started_at.is_none()
+        || !matches!(current.status.as_str(), "DISPATCH_STARTED" | "PARTIALLY_ISSUED" | "RECONCILIATION_REQUIRED")
+    {
+        return Err(AppError::conflict("Invalid reservation state", "출고 시작된 예약만 LOT를 소비할 수 있습니다"));
+    }
+    if qty > current.requested_qty - current.issued_qty {
+        return Err(AppError::conflict("Reservation quantity exceeded", "출고 수량이 LOT 예약 잔량을 초과합니다"));
+    }
+    let mut allocations: Vec<(Uuid, Uuid, Decimal, Decimal)> = sqlx::query_as(
+        r#"SELECT id, lot_id, reserved_qty, issued_qty
+           FROM erp.shipment_line_lot_reservation_items
+           WHERE reservation_id=$1 ORDER BY allocation_order FOR UPDATE"#,
+    )
+    .bind(reservation_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut remaining = qty;
+    for (allocation_id, lot_id, reserved_qty, issued_qty) in allocations.iter_mut() {
+        let take = (*reserved_qty - *issued_qty).min(remaining);
+        if take <= Decimal::ZERO { continue; }
+        let (lot_updated,): (bool,) = sqlx::query_as(
+            "UPDATE erp.lots SET remaining_qty=remaining_qty-$2 WHERE id=$1 AND remaining_qty >= $2 RETURNING TRUE",
+        )
+        .bind(*lot_id)
+        .bind(take)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(|| AppError::conflict("LOT quantity changed", "예약 LOT 잔량이 예약 수량보다 작아 대사가 필요합니다"))?;
+        let _ = lot_updated;
+        sqlx::query(
+            "UPDATE erp.shipment_line_lot_reservation_items SET issued_qty=issued_qty+$2 WHERE id=$1",
+        )
+        .bind(*allocation_id)
+        .bind(take)
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO erp.lot_consumptions (id,lot_id,qty,ref_type,ref_id) VALUES ($1,$2,$3,'GOODS_ISSUE',$4)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(*lot_id)
+        .bind(take)
+        .bind(event_id)
+        .execute(&mut **tx)
+        .await?;
+        remaining -= take;
+        *issued_qty += take;
+        if remaining <= Decimal::ZERO { break; }
+    }
+    if remaining > Decimal::ZERO {
+        return Err(AppError::conflict("Reservation allocation incomplete", "예약 LOT 할당 합계가 출고 수량보다 작습니다"));
+    }
+    sqlx::query(
+        "UPDATE erp.inventory SET qty_on_hand=qty_on_hand-$3, updated_at=NOW() WHERE warehouse_code=$1 AND item_id=$2",
+    )
+    .bind(warehouse_code)
+    .bind(item_id)
+    .bind(qty)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO erp.inventory_tx (id,warehouse_code,item_id,tx_type,qty_delta,ref_type,ref_id) VALUES ($1,$2,$3,'OUT',$4,'GOODS_ISSUE',$5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(warehouse_code)
+    .bind(item_id)
+    .bind(-qty)
+    .bind(event_id)
+    .execute(&mut **tx)
+    .await?;
+    let new_issued = current.issued_qty + qty;
+    let new_status = if new_issued >= current.requested_qty { "COMMITTED" } else { "PARTIALLY_ISSUED" };
+    sqlx::query(
+        "UPDATE erp.shipment_line_lot_reservations SET issued_qty=$2,status=$3,updated_at=NOW() WHERE id=$1",
+    )
+    .bind(reservation_id)
+    .bind(new_issued)
+    .bind(new_status)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}

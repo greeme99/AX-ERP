@@ -3,6 +3,7 @@
 
 import base64
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 import subprocess
 import sys
@@ -289,19 +290,90 @@ def main() -> int:
         )
         check("ShipmentInstructionLine persisted", len(si_line_id) == 36, f"got '{si_line_id}'")
 
-        gi_env = {
+        reservation_request_id = str(uuid.uuid4())
+        reservation_path = f"{base_url}/shipment-instruction-lines/{si_line_id}/lot-reservations"
+        reserve_payload = {"requestId": reservation_request_id, "quantity": "10", "uom": "EA"}
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            reserve_results = list(executor.map(
+                lambda _: http_json("POST", reservation_path, reserve_payload, auth_headers),
+                range(2),
+            ))
+        code, reservation = reserve_results[0]
+        concurrent_replay_ok = all(result_code == 200 and body["reservationId"] == reservation["reservationId"]
+                                   for result_code, body in reserve_results)
+        check("Concurrent identical reservation request creates one stable allocation", code == 200 and concurrent_replay_ok
+              and reservation["shipmentInstructionLineId"] == si_line_id
+              and reservation["status"] == "RESERVED"
+              and [Decimal(str(a["reservedQty"])) for a in reservation["allocations"]] == [Decimal("4"), Decimal("6")],
+              f"{code} {reserve_results}")
+        reservation_id = reservation["reservationId"]
+
+        code, replay_reservation = http_json("POST", reservation_path, {
+            "requestId": reservation_request_id, "quantity": "10", "uom": "EA",
+        }, auth_headers)
+        check("Same reservation request replays same immutable IDs", code == 200
+              and replay_reservation["reservationId"] == reservation_id
+              and [a["allocationId"] for a in replay_reservation["allocations"]] == [a["allocationId"] for a in reservation["allocations"]],
+              f"{code} {replay_reservation}")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": reservation_request_id, "quantity": "9", "uom": "EA",
+        }, auth_headers)
+        check("Changed reservation payload conflicts", code == 409, f"got {code}")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA",
+        }, auth_headers)
+        check("Different request cannot exceed shipment line quantity cap", code == 409, f"got {code}")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA",
+        }, viewer_headers)
+        check("Viewer cannot create LOT reservation", code == 403, f"got {code}")
+        code, inventory_before_issue = http_json("GET", f"{base_url}/inventory?warehouseCode={wh_code}&itemId={item_id}", headers=auth_headers)
+        check("Reservation does not post or decrement stock", code == 200
+              and Decimal(str(inventory_before_issue[0]["qtyOnHand"])) == Decimal("10"), f"{code} {inventory_before_issue}")
+        unreserved_event = {
             "id": str(uuid.uuid4()), "type": "wms.goods-issue.completed", "source": "urn:ax:wms",
             "time": now.isoformat(),
-            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": si_line_id, "quantity": "10"},
+            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": si_line_id, "quantity": "1"},
         }
-        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", gi_env)
-        check("WMS goods-issue applied", code == 200 and body == {"applied": True}, f"{code} {body}")
-        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", gi_env)
-        check("WMS goods-issue replay ignored", code == 200 and body == {"applied": False}, f"{code} {body}")
+        code, _ = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", unreserved_event, secret_headers)
+        check("Legacy FIFO issue is blocked while line has active preallocation", code == 409, f"got {code}")
 
-        # Verify FIFO LOT consumption & reconciliation
+        code, started = http_json("POST", f"{base_url}/shipment-lot-reservations/{reservation_id}/begin-dispatch", {}, auth_headers)
+        check("Pre-dispatch starts only the exact reservation", code == 200 and started["status"] == "DISPATCH_STARTED", f"{code} {started}")
+
+        # A partial WMS goods issue must consume the reserved FIFO allocation, not re-plan LOTs.
+        first_event_id = str(uuid.uuid4())
+        gi_env = {
+            "id": first_event_id, "type": "wms.goods-issue.completed", "source": "urn:ax:wms",
+            "time": now.isoformat(),
+            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": si_line_id, "quantity": "3", "reservationId": reservation_id},
+        }
+        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", gi_env, secret_headers)
+        check("Reserved partial goods issue applied", code == 200 and body == {"applied": True}, f"{code} {body}")
+        code, partial = http_json("GET", f"{base_url}/shipment-lot-reservations/{reservation_id}", headers=auth_headers)
+        check("Partial issue retains remaining reserved LOT quantities", code == 200 and partial["status"] == "PARTIALLY_ISSUED"
+              and Decimal(str(partial["issuedQty"])) == Decimal("3")
+              and [Decimal(str(a["issuedQty"])) for a in partial["allocations"]] == [Decimal("3"), Decimal("0")],
+              f"{code} {partial}")
+        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", gi_env, secret_headers)
+        check("Reserved goods-issue event replay ignored", code == 200 and body == {"applied": False}, f"{code} {body}")
+
+        final_event = {
+            "id": str(uuid.uuid4()), "type": "wms.goods-issue.completed", "source": "urn:ax:wms",
+            "time": now.isoformat(),
+            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": si_line_id, "quantity": "7", "reservationId": reservation_id},
+        }
+        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", final_event, secret_headers)
+        check("Reserved remainder completes FIFO issue", code == 200 and body == {"applied": True}, f"{code} {body}")
+        code, committed = http_json("GET", f"{base_url}/shipment-lot-reservations/{reservation_id}", headers=auth_headers)
+        check("Reservation commits at exact allocated quantity", code == 200 and committed["status"] == "COMMITTED"
+              and Decimal(str(committed["issuedQty"])) == Decimal("10")
+              and [Decimal(str(a["issuedQty"])) for a in committed["allocations"]] == [Decimal("4"), Decimal("6")],
+              f"{code} {committed}")
+
+        # Verify reserved LOT consumption & reconciliation
         consumptions = psql_scalar(f"SELECT COUNT(*) FROM erp.lot_consumptions;")
-        check("FIFO consumed across 2 LOTs", consumptions == "2", f"got {consumptions}")
+        check("Reserved FIFO consumption is split exactly across FIFO LOTs", consumptions == "3", f"got {consumptions}")
         code, recon = http_json("GET", f"{base_url}/lots/reconciliation", headers=auth_headers)
         check("LOT reconciliation consistent == true", code == 200 and len(recon) == 1 and recon[0]["consistent"] is True and Decimal(str(recon[0]["qtyOnHand"])) == Decimal("0"), f"{code} {recon}")
 
@@ -313,7 +385,7 @@ def main() -> int:
         check("POST /invoices totalAmount == 10000", code == 201 and Decimal(str(inv["totalAmount"])) == Decimal("10000"), f"{code} {inv}")
         inv_id = inv["id"]
 
-        check("BillingDue count=1 BILLED", psql_scalar(f"SELECT COUNT(*) || ':' || MIN(status) FROM erp.billing_dues WHERE sales_order_id = '{so_id}';") == "1:BILLED")
+        check("BillingDue count=2 BILLED after split issue", psql_scalar(f"SELECT COUNT(*) || ':' || MIN(status) FROM erp.billing_dues WHERE sales_order_id = '{so_id}';") == "2:BILLED")
         check("ArEntry count=1 OPEN", psql_scalar(f"SELECT COUNT(*) || ':' || MIN(status) FROM erp.ar_entries WHERE invoice_id = '{inv_id}';") == "1:OPEN")
         check("RevenueRecognition count=1 10000.00", psql_scalar(f"SELECT COUNT(*) || ':' || SUM(amount)::numeric(18,2) FROM erp.revenue_recognitions WHERE invoice_id = '{inv_id}';") == "1:10000.00")
 
