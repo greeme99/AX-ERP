@@ -341,7 +341,57 @@ def main() -> int:
         check("RevenueRecognition count=1 10000.00", rev_check == "1:10000.00", rev_check)
         check("Outbox contains 3 Wave 1 events", outbox_count == "3", outbox_count)
 
-        print("ALL WAVE 1 O2C E2E CHECKS PASSED")
+        # 13. Phase 2 Procurement/MM flow: Vendor -> PO -> Approve -> Partial GR -> Full GR
+        code, vendor = http_json(
+            "POST",
+            f"{base_url}/vendors",
+            {"vendorName": "E2E Supplier", "companyCode": "AX01", "currency": "KRW"},
+            auth_headers,
+        )
+        check("POST /vendors (RS256 JWT)", code == 201 and "id" in vendor, f"{code} {vendor}")
+
+        code, po = http_json(
+            "POST",
+            f"{base_url}/purchase-orders",
+            {
+                "vendorId": vendor["id"],
+                "poType": "STANDARD",
+                "companyCode": "AX01",
+                "lines": [{"lineNo": 1, "itemId": item_id, "orderedQty": "10", "uom": "EA", "unitPrice": "500"}],
+            },
+            auth_headers,
+        )
+        check("POST /purchase-orders DRAFT", code == 201 and po["status"] == "DRAFT", f"{code} {po}")
+        po_id = po["id"]
+        po_line_id = po["lines"][0]["id"]
+
+        code, approved = http_json("POST", f"{base_url}/purchase-orders/{po_id}/approve", {}, auth_headers)
+        check("POST /purchase-orders/:id/approve", code == 200 and approved["status"] == "APPROVED", f"{code} {approved}")
+
+        code, gr1 = http_json(
+            "POST",
+            f"{base_url}/purchase-orders/{po_id}/goods-receipts",
+            {"warehouseCode": wh_code, "lines": [{"purchaseOrderLineId": po_line_id, "quantity": "4"}]},
+            auth_headers,
+        )
+        check("Partial goods receipt (4/10)", code == 201 and "grNo" in gr1, f"{code} {gr1}")
+        code, po_mid = http_json("GET", f"{base_url}/purchase-orders/{po_id}", headers=auth_headers)
+        check("PO status is PARTIALLY_RECEIVED", code == 200 and po_mid["status"] == "PARTIALLY_RECEIVED", f"{code} {po_mid}")
+
+        code, gr2 = http_json(
+            "POST",
+            f"{base_url}/purchase-orders/{po_id}/goods-receipts",
+            {"warehouseCode": wh_code, "lines": [{"purchaseOrderLineId": po_line_id, "quantity": "6"}]},
+            auth_headers,
+        )
+        check("Remaining goods receipt (10/10)", code == 201 and "grNo" in gr2, f"{code} {gr2}")
+        code, po_done = http_json("GET", f"{base_url}/purchase-orders/{po_id}", headers=auth_headers)
+        check("PO status is RECEIVED", code == 200 and po_done["status"] == "RECEIVED", f"{code} {po_done}")
+
+        total_outbox = psql_scalar("SELECT COUNT(*) FROM erp.outbox;")
+        check("Outbox contains 6 total events (Wave1 3 + MM 3)", total_outbox == "6", total_outbox)
+
+        print("ALL WAVE 1 O2C + PHASE 2 MM E2E CHECKS PASSED")
         return 0
     finally:
         proc.terminate()

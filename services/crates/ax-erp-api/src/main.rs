@@ -1,3 +1,5 @@
+mod procurement;
+
 use std::{collections::HashMap, net::SocketAddr, str::FromStr};
 
 use axum::{
@@ -103,6 +105,7 @@ async fn main() {
         .route("/sales-orders/:id/cancel", post(cancel_sales_order))
         .route("/invoices", post(issue_invoice))
         .route("/invoices/:id", get(get_invoice))
+        .merge(procurement::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 
     let internal_routes = Router::new()

@@ -18,6 +18,8 @@ pub mod event_types {
     pub const SALES_ORDER_CANCELLED: &str = "erp.sales-order.cancelled";
     pub const SHIPMENT_INSTRUCTION_ISSUED: &str = "erp.shipment-instruction.issued";
     pub const INVOICE_ISSUED: &str = "erp.invoice.issued";
+    pub const PURCHASE_ORDER_APPROVED: &str = "erp.purchase-order.approved";
+    pub const GOODS_RECEIPT_POSTED: &str = "erp.goods-receipt.posted";
 }
 
 #[derive(Debug, Clone)]

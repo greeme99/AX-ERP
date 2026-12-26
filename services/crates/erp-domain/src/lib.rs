@@ -1,3 +1,5 @@
+pub mod procurement;
+
 use chrono::{DateTime, Utc};
 use erp_core::AppError;
 use rust_decimal::Decimal;

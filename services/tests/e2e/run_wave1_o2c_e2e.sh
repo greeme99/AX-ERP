@@ -19,9 +19,11 @@ cargo build --manifest-path "${SERVICES_DIR}/Cargo.toml" --bin ax-erp-api
 echo "[2/4] Starting ephemeral PostgreSQL 16..."
 docker compose -f "${COMPOSE_FILE}" up -d --wait
 
-echo "[3/4] Applying 0001_wave1_o2c.sql migration..."
+echo "[3/4] Applying SQL migrations (0001_wave1_o2c, 0002_procurement_mm)..."
 docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
   < "${SERVICES_DIR}/migrations/0001_wave1_o2c.sql"
+docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
+  < "${SERVICES_DIR}/migrations/0002_procurement_mm.sql"
 
 echo "[4/4] Running Wave 1 O2C + Keycloak RS256 JWKS E2E suite..."
 python3 "${SCRIPT_DIR}/wave1_o2c_e2e.py"
