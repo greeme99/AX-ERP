@@ -1,5 +1,9 @@
+pub mod engineering_scm;
+pub mod finance;
 pub mod inventory;
 pub mod procurement;
+pub mod production;
+pub mod quality;
 
 use chrono::{DateTime, Utc};
 use erp_core::AppError;

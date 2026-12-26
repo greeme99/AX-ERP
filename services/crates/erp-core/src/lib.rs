@@ -20,6 +20,13 @@ pub mod event_types {
     pub const INVOICE_ISSUED: &str = "erp.invoice.issued";
     pub const PURCHASE_ORDER_APPROVED: &str = "erp.purchase-order.approved";
     pub const GOODS_RECEIPT_POSTED: &str = "erp.goods-receipt.posted";
+    pub const PRODUCTION_ORDER_RELEASED: &str = "erp.production-order.released";
+    pub const PRODUCTION_ORDER_COMPLETED: &str = "erp.production-order.completed";
+    pub const MES_COMPLETION_RECEIVED: &str = "erp.mes-completion.received";
+    pub const QUALITY_INSPECTION_RECORDED: &str = "erp.quality-inspection.recorded";
+    pub const JOURNAL_ENTRY_POSTED: &str = "erp.journal-entry.posted";
+    pub const AR_COLLECTED: &str = "erp.ar.collected";
+    pub const AP_PAID: &str = "erp.ap.paid";
 }
 
 #[derive(Debug, Clone)]
@@ -219,9 +226,17 @@ pub async fn next_code(pool: &PgPool, entity: &str) -> Result<String, AppError> 
 }
 
 pub fn format_code(pattern: &str, seq: i64) -> String {
-    if pattern.contains("{SEQ:06}") {
-        pattern.replace("{SEQ:06}", &format!("{seq:06}"))
-    } else if pattern.contains("{SEQ}") {
+    if let Some(start) = pattern.find("{SEQ:") {
+        if let Some(end_rel) = pattern[start..].find('}') {
+            let end = start + end_rel;
+            let spec = &pattern[start + 5..end];
+            if let Ok(width) = spec.parse::<usize>() {
+                let formatted = format!("{seq:0width$}");
+                return format!("{}{formatted}{}", &pattern[..start], &pattern[end + 1..]);
+            }
+        }
+    }
+    if pattern.contains("{SEQ}") {
         pattern.replace("{SEQ}", &seq.to_string())
     } else {
         format!("{pattern}{seq:06}")
@@ -285,6 +300,11 @@ mod tests {
     #[test]
     fn formats_code_rule_with_zero_padding() {
         assert_eq!(format_code("SO-{SEQ:06}", 42), "SO-000042");
+        assert_eq!(format_code("SO-{SEQ:8}", 42), "SO-00000042");
+        assert_eq!(format_code("INV-{SEQ:08}", 7), "INV-00000007");
+        assert_eq!(format_code("PROD-{SEQ:4}-KR", 9), "PROD-0009-KR");
         assert_eq!(format_code("INV-{SEQ}", 7), "INV-7");
+        assert_eq!(format_code("DOC-", 12), "DOC-000012");
+        assert_eq!(format_code("BAD-{SEQ:abc}", 5), "BAD-{SEQ:abc}000005");
     }
 }

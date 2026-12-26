@@ -1,5 +1,9 @@
+mod engineering_scm;
+mod finance;
 mod inventory;
 mod procurement;
+mod production;
+mod quality;
 
 use std::{collections::HashMap, net::SocketAddr, str::FromStr};
 
@@ -108,6 +112,10 @@ async fn main() {
         .route("/invoices/:id", get(get_invoice))
         .merge(procurement::routes())
         .merge(inventory::routes())
+        .merge(production::routes())
+        .merge(quality::routes())
+        .merge(finance::routes())
+        .merge(engineering_scm::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 
     let internal_routes = Router::new()
@@ -131,6 +139,14 @@ async fn main() {
         .route(
             "/internal/events/crm-erp-handoff-requested",
             post(crm_handoff_requested),
+        )
+        .route(
+            "/internal/events/mes-completion",
+            post(production::mes_completion_event),
+        )
+        .route(
+            "/internal/events/qms-inspection-completed",
+            post(quality::qms_inspection_completed_event),
         );
 
     let api_routes = Router::new()
