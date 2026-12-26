@@ -131,7 +131,7 @@ async fn main() {
             let rows: Vec<OutboxRow> = match sqlx::query_as(
                 r#"SELECT id, type, source, time, payload
                    FROM erp.outbox
-                   WHERE type = $1 AND mes_reservation_published_at IS NULL AND archived_at IS NULL
+                   WHERE type = $1 AND mes_published_at IS NULL AND archived_at IS NULL
                    ORDER BY created_at ASC
                    LIMIT 50"#,
             )
@@ -150,18 +150,18 @@ async fn main() {
                 match mes.client.post(&mes.url).json(&envelope).send().await {
                     Ok(resp) if resp.status().is_success() => {
                         let _ = sqlx::query(
-                            "UPDATE erp.outbox SET mes_reservation_published_at = NOW(), mes_reservation_attempts = mes_reservation_attempts + 1 WHERE id = $1",
+                            "UPDATE erp.outbox SET mes_published_at = NOW(), mes_attempts = mes_attempts + 1 WHERE id = $1",
                         ).bind(row.id).execute(&pool).await;
                         tracing::info!(event_id = %row.id, "ERP reservation evidence durably acknowledged by MES mTLS inbox");
                     }
                     Ok(resp) => {
                         tracing::warn!(event_id = %row.id, status = %resp.status(), "MES reservation evidence relay returned non-2xx");
-                        let _ = sqlx::query("UPDATE erp.outbox SET mes_reservation_attempts = mes_reservation_attempts + 1 WHERE id = $1")
+                        let _ = sqlx::query("UPDATE erp.outbox SET mes_attempts = mes_attempts + 1 WHERE id = $1")
                             .bind(row.id).execute(&pool).await;
                     }
                     Err(err) => {
                         tracing::warn!(event_id = %row.id, error = %err, "MES reservation evidence mTLS relay failed");
-                        let _ = sqlx::query("UPDATE erp.outbox SET mes_reservation_attempts = mes_reservation_attempts + 1 WHERE id = $1")
+                        let _ = sqlx::query("UPDATE erp.outbox SET mes_attempts = mes_attempts + 1 WHERE id = $1")
                             .bind(row.id).execute(&pool).await;
                     }
                 }
