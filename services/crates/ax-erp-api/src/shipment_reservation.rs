@@ -474,6 +474,19 @@ pub async fn apply_reserved_issue(
     if qty <= Decimal::ZERO || qty.scale() > 3 {
         return Err(AppError::bad_request("출고 수량은 소수 3자리까지의 양수여야 합니다"));
     }
+    let inventory_row: Option<(Decimal, String)> = sqlx::query_as(
+        "SELECT qty_on_hand, company_code FROM erp.inventory WHERE warehouse_code=$1 AND item_id=$2 FOR UPDATE",
+    )
+    .bind(warehouse_code)
+    .bind(item_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((on_hand, inventory_company)) = inventory_row else {
+        return Err(AppError::conflict("Inventory missing", "출하 품목의 ERP 창고 재고 원장이 없습니다"));
+    };
+    if inventory_company != company_code || on_hand < qty {
+        return Err(AppError::conflict("Inventory quantity changed", "ERP 재고 또는 회사 코드가 예약 출고를 허용하지 않습니다"));
+    }
     let current: Option<Header> = sqlx::query_as(
         r#"SELECT id, request_id, shipment_instruction_line_id, item_id, warehouse_code, uom,
                   requested_qty, issued_qty, status, lease_expires_at, dispatch_started_at,
@@ -542,18 +555,14 @@ pub async fn apply_reserved_issue(
     if remaining > Decimal::ZERO {
         return Err(AppError::conflict("Reservation allocation incomplete", "예약 LOT 할당 합계가 출고 수량보다 작습니다"));
     }
-    let inventory_updated: Option<(Uuid,)> = sqlx::query_as(
-        r#"UPDATE erp.inventory SET qty_on_hand=qty_on_hand-$3, updated_at=NOW()
-           WHERE warehouse_code=$1 AND item_id=$2 AND qty_on_hand >= $3 RETURNING id"#,
+    sqlx::query(
+        "UPDATE erp.inventory SET qty_on_hand=qty_on_hand-$3, updated_at=NOW() WHERE warehouse_code=$1 AND item_id=$2",
     )
     .bind(warehouse_code)
     .bind(item_id)
     .bind(qty)
-    .fetch_optional(&mut **tx)
+    .execute(&mut **tx)
     .await?;
-    if inventory_updated.is_none() {
-        return Err(AppError::conflict("Inventory quantity changed", "재고 원장에서 예약 출고 수량을 차감할 수 없습니다"));
-    }
     sqlx::query(
         "INSERT INTO erp.inventory_tx (id,warehouse_code,item_id,tx_type,qty_delta,ref_type,ref_id) VALUES ($1,$2,$3,'OUT',$4,'GOODS_ISSUE',$5)",
     )
