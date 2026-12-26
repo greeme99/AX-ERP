@@ -114,6 +114,27 @@ pub struct DashboardTrends {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PilotAlert {
+    pub severity: String, // HIGH | MEDIUM
+    pub category: String, // SCM | QUALITY | INVENTORY | MES
+    pub message: String,
+    pub ref_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PilotKpiSummary {
+    pub data_accuracy_pct: f64,
+    pub active_risk_count: usize,
+    pub open_capa_count: i64,
+    pub quality_fail_count: i64,
+    pub inconsistent_lot_count: usize,
+    pub pending_mes_reviews: i64,
+    pub system_status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CopilotBriefing {
     pub mode: String,
     pub summary: String,

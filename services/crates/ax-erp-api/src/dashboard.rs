@@ -10,7 +10,8 @@ use erp_domain::{
     dashboard::{
         classify_copilot_intent, compute_pass_rate_pct, compute_quality_rate_pct, CopilotAnswer,
         CopilotAskDto, CopilotBriefing, DashboardTrends, ExecutiveDashboard, InventoryDashboard,
-        ProductionControlTower, ScmControlTower, ShortageAlert, TrendPoint,
+        PilotAlert, PilotKpiSummary, ProductionControlTower, ScmControlTower, ShortageAlert,
+        TrendPoint,
     },
     engineering_scm::compute_forecast_mape,
     inventory::is_lot_reconciliation_ok,
@@ -33,6 +34,8 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/dashboard/inventory", get(inventory_dashboard))
         .route("/dashboard/trends", get(dashboard_trends))
+        .route("/pilot/alerts", get(pilot_alerts))
+        .route("/pilot/kpi", get(pilot_kpi))
         .route("/copilot/briefing", get(copilot_briefing))
         .route("/copilot/ask", post(copilot_ask))
 }
@@ -329,6 +332,117 @@ async fn dashboard_trends(State(state): State<AppState>) -> Result<Json<Dashboar
             .into_iter()
             .map(|(period, value)| TrendPoint { period, value })
             .collect(),
+    }))
+}
+
+async fn count_inconsistent_lots(pool: &PgPool) -> Result<(usize, usize), AppError> {
+    let inv_rows: Vec<(String, Uuid, Decimal)> =
+        sqlx::query_as("SELECT warehouse_code, item_id, qty_on_hand FROM erp.inventory")
+            .fetch_all(pool)
+            .await?;
+    let total = inv_rows.len();
+    let lot_sums: HashMap<(String, Uuid), Decimal> = sqlx::query_as::<_, (String, Uuid, Decimal)>(
+        "SELECT warehouse_code, item_id, COALESCE(SUM(remaining_qty), 0) FROM erp.lots WHERE remaining_qty > 0 GROUP BY warehouse_code, item_id",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(|(w, i, s)| ((w, i), s))
+    .collect();
+    let bad = inv_rows
+        .into_iter()
+        .filter(|(w, i, on_hand)| {
+            let active = lot_sums.get(&(w.clone(), *i)).copied().unwrap_or(Decimal::ZERO);
+            !is_lot_reconciliation_ok(*on_hand, active)
+        })
+        .count();
+    Ok((total, bad))
+}
+
+async fn pilot_alerts(State(state): State<AppState>) -> Result<Json<Vec<PilotAlert>>, AppError> {
+    let scm = load_scm(&state.pool).await?;
+    let prod = load_production(&state.pool).await?;
+    let (_, bad_lots) = count_inconsistent_lots(&state.pool).await?;
+
+    let mut alerts = Vec::new();
+    for s in scm.top_shortages {
+        alerts.push(PilotAlert {
+            severity: "HIGH".to_string(),
+            category: "SCM".to_string(),
+            message: format!("자재 부족 감지 (부족수량: {})", s.shortage_qty),
+            ref_id: Some(s.component_item_id.to_string()),
+        });
+    }
+    if scm.overdue_open_po_count > 0 {
+        alerts.push(PilotAlert {
+            severity: "MEDIUM".to_string(),
+            category: "SCM".to_string(),
+            message: format!("납기 지연 미입고 발주 {}건", scm.overdue_open_po_count),
+            ref_id: None,
+        });
+    }
+    let fail_rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, inspection_no FROM erp.quality_inspections WHERE verdict IN ('FAIL', 'HOLD') ORDER BY inspected_at DESC LIMIT 10",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    for (id, no) in fail_rows {
+        alerts.push(PilotAlert {
+            severity: "HIGH".to_string(),
+            category: "QUALITY".to_string(),
+            message: format!("품질 이상(FAIL/HOLD) 발생: {no}"),
+            ref_id: Some(id.to_string()),
+        });
+    }
+    if bad_lots > 0 {
+        alerts.push(PilotAlert {
+            severity: "HIGH".to_string(),
+            category: "INVENTORY".to_string(),
+            message: format!("LOT 재고 정합성 불일치 {}건", bad_lots),
+            ref_id: None,
+        });
+    }
+    if prod.pending_mes_reviews > 0 {
+        alerts.push(PilotAlert {
+            severity: "MEDIUM".to_string(),
+            category: "MES".to_string(),
+            message: format!("MES 완료실적 대사 대기 {}건", prod.pending_mes_reviews),
+            ref_id: None,
+        });
+    }
+    Ok(Json(alerts))
+}
+
+async fn pilot_kpi(State(state): State<AppState>) -> Result<Json<PilotKpiSummary>, AppError> {
+    let exec = load_executive(&state.pool).await?;
+    let scm = load_scm(&state.pool).await?;
+    let prod = load_production(&state.pool).await?;
+    let (total_inv, bad_lots) = count_inconsistent_lots(&state.pool).await?;
+    let (quality_fail_count,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM erp.quality_inspections WHERE verdict IN ('FAIL', 'HOLD')",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+
+    let data_accuracy_pct = if total_inv == 0 {
+        100.0
+    } else {
+        (((total_inv - bad_lots) as f64 / total_inv as f64) * 10000.0).round() / 100.0
+    };
+    let active_risk_count = scm.shortage_item_count
+        + scm.overdue_open_po_count as usize
+        + quality_fail_count as usize
+        + bad_lots
+        + prod.pending_mes_reviews as usize;
+
+    Ok(Json(PilotKpiSummary {
+        data_accuracy_pct,
+        active_risk_count,
+        open_capa_count: exec.open_capa_count,
+        quality_fail_count,
+        inconsistent_lot_count: bad_lots,
+        pending_mes_reviews: prod.pending_mes_reviews,
+        system_status: "HEALTHY".to_string(),
     }))
 }
 

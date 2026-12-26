@@ -189,8 +189,21 @@ try:
         assert st == 200 and isinstance(body, dict), f"MVP GET failed: {dpath} -> {st}"
     st, ans = http_json("POST", f"{ERP_URL}/api/v1/copilot/ask", {"question": "매출 현황 알려줘"}, token=token)
     assert st == 200 and ans.get("intent") == "SALES" and ans.get("answer"), f"Copilot ask failed: {st} {ans}"
-    print("PASS [9/9] MVP Dashboards / Trends / Copilot (briefing + ask)")
-    print("PHASE 2 + MVP E2E GATE: ALL 9/9 CHECKS PASSED")
+    print("PASS [9/10] MVP Dashboards / Trends / Copilot (briefing + ask)")
+
+    # Pilot alerts, KPI & Enterprise Phase 1 routes
+    for ppath in [
+        "/api/v1/pilot/alerts",
+        "/api/v1/pilot/kpi",
+        "/api/v1/sales-quotes",
+        "/api/v1/sales-returns",
+        "/api/v1/purchase-requests",
+        "/api/v1/vendor-evaluations",
+    ]:
+        st, body = http_json("GET", f"{ERP_URL}{ppath}", token=token)
+        assert st == 200, f"Pilot/Enterprise GET failed: {ppath} -> {st}"
+    print("PASS [10/10] Pilot alerts / KPI / Enterprise Phase 1 routes")
+    print("PHASE 2 + MVP + PILOT E2E GATE: ALL 10/10 CHECKS PASSED")
 finally:
     evt_list = ",".join(f"'{e}'" for e in evt_ids)
     sql = f"""
