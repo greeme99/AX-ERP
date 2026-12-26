@@ -60,6 +60,8 @@ export default function ErpShellPage() {
   const [period, setPeriod] = useState("2026-12");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [bellOpen, setBellOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showTcode, setShowTcode] = useState(true);
   const [tcodeOpen, setTcodeOpen] = useState(false);
   const [tcodeQuery, setTcodeQuery] = useState("");
 
@@ -283,6 +285,8 @@ export default function ErpShellPage() {
       if (Array.isArray(r)) setRecent(r);
       const f = JSON.parse(localStorage.getItem("ax_erp_favorites") || "[]");
       if (Array.isArray(f)) setFavorites(f);
+      const st = localStorage.getItem("ax_erp_show_tcode");
+      if (st === "false") setShowTcode(false);
     } catch {
       // ignore corrupted storage
     }
@@ -305,6 +309,7 @@ export default function ErpShellPage() {
       } else if (e.key === "Escape") {
         setTcodeOpen(false);
         setBellOpen(false);
+        setSettingsOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -383,16 +388,18 @@ export default function ErpShellPage() {
 
         <div className="flex items-center gap-2.5 text-xs">
           {/* T-Code 검색 (Ctrl+K) */}
-          <button
-            type="button"
-            onClick={() => setTcodeOpen(true)}
-            className="hidden items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs hover:bg-white/20 lg:flex"
-          >
-            <span className="rounded bg-blue-500/40 px-1.5 py-0.5 text-[10px] font-bold">T-Code</span>
-            <Search className="h-3.5 w-3.5 opacity-75" />
-            <span className="opacity-75">VA01, ME21N, FB50...</span>
-            <kbd className="rounded bg-black/25 px-1.5 py-0.5 text-[10px]">Ctrl+K</kbd>
-          </button>
+          {showTcode && (
+            <button
+              type="button"
+              onClick={() => setTcodeOpen(true)}
+              className="hidden items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs hover:bg-white/20 lg:flex"
+            >
+              <span className="rounded bg-blue-500/40 px-1.5 py-0.5 text-[10px] font-bold">T-Code</span>
+              <Search className="h-3.5 w-3.5 opacity-75" />
+              <span className="opacity-75">VA01, ME21N, FB50...</span>
+              <kbd className="rounded bg-black/25 px-1.5 py-0.5 text-[10px]">Ctrl+K</kbd>
+            </button>
+          )}
 
           <a
             href="http://127.0.0.1:3010/"
@@ -406,7 +413,10 @@ export default function ErpShellPage() {
             <button
               type="button"
               aria-label="알림 센터"
-              onClick={() => setBellOpen((v) => !v)}
+              onClick={() => {
+                setBellOpen((v) => !v);
+                setSettingsOpen(false);
+              }}
               className="relative rounded p-1.5 hover:bg-white/10"
             >
               <Bell className="h-4 w-4" />
@@ -439,6 +449,49 @@ export default function ErpShellPage() {
                     ))}
                   </ul>
                 )}
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="환경 설정"
+              title="환경 설정"
+              onClick={() => {
+                setSettingsOpen((v) => !v);
+                setBellOpen(false);
+              }}
+              className="rounded p-1.5 hover:bg-white/10"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+            {settingsOpen && (
+              <div className="absolute right-0 top-10 z-30 w-64 rounded-xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-lg">
+                <div className="mb-2.5 text-xs font-bold text-slate-800">환경 설정</div>
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-xs text-slate-700">
+                  <span>T-Code 보이기</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showTcode}
+                    aria-label="T-Code 보이기 토글"
+                    onClick={() => {
+                      const next = !showTcode;
+                      setShowTcode(next);
+                      localStorage.setItem("ax_erp_show_tcode", String(next));
+                    }}
+                    className={`relative h-5 w-9 rounded-full transition-colors ${
+                      showTcode ? "bg-tabactive" : "bg-slate-300"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                        showTcode ? "left-4" : "left-0.5"
+                      }`}
+                    />
+                  </button>
+                </label>
               </div>
             )}
           </div>
@@ -615,9 +668,11 @@ export default function ErpShellPage() {
                             : "text-slate-700 hover:bg-slate-100"
                         }`}
                       >
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
-                          {s.code}
-                        </span>
+                        {showTcode && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                            {s.code}
+                          </span>
+                        )}
                         <span className="truncate">{s.label}</span>
                       </button>
                       <button
