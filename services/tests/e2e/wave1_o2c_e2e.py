@@ -212,6 +212,53 @@ def start_mtls_mes_server(temp_dir: str, real_mes_api_dir: str | None = None, re
     thread.start()
     return server, server.server_address[1], ca_cert, identity_file, received
 
+def start_mtls_response_loss_proxy(temp_dir: str, ca_file: str, server_cert: str, server_key: str,
+                                     client_identity: str, target_url: str):
+    received = []
+    class ProxyHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            context = ssl.create_default_context(cafile=ca_file)
+            context.load_cert_chain(client_identity)
+            forward = urllib.request.Request(target_url, data=raw,
+                                             headers={"Content-Type": "application/json"}, method="POST")
+            try:
+                with urllib.request.urlopen(forward, context=context, timeout=10) as response:
+                    backend_status = response.status
+                    backend_body = response.read()
+            except urllib.error.HTTPError as error:
+                backend_status = error.code
+                backend_body = error.read()
+            body = json.loads(raw.decode("utf-8"))
+            received.append({"body": body, "backend_status": backend_status})
+            if len(received) == 1:
+                # The actual MES has durably committed the event; intentionally lose only this response.
+                self.close_connection = True
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                self.connection.close()
+                return
+            self.send_response(backend_status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(backend_body)))
+            self.end_headers()
+            self.wfile.write(backend_body)
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), ProxyHandler)
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(server_cert, server_key)
+    context.load_verify_locations(cafile=ca_file)
+    context.verify_mode = ssl.CERT_REQUIRED
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, server.server_address[1], received
+
+
 def http_json(method: str, url: str, payload=None, headers=None):
     hdrs = {"Accept": "application/json"}
     if headers:
@@ -323,7 +370,14 @@ def main() -> int:
     issuer = f"http://127.0.0.1:{mock_port}/realms/ax-enterprise"
     wms_relay_url = f"http://127.0.0.1:{mock_port}/wms-relay"
     mes_relay_url = f"https://localhost:{mes_port}/internal/erp/shipment-instruction-issued"
-    mes_reservation_url = f"https://localhost:{mes_port}/internal/erp/shipment-lot-reservation-created"
+    actual_mes_reservation_url = f"https://localhost:{mes_port}/internal/erp/shipment-lot-reservation-created"
+    mes_reservation_url = actual_mes_reservation_url
+    p66_proxy_server, p66_proxy_events = None, []
+    if p66_mes_api_dir:
+        p66_proxy_server, p66_proxy_port, p66_proxy_events = start_mtls_response_loss_proxy(
+            tls_tmp.name, mes_ca_file, os.path.join(tls_tmp.name, "server.pem"),
+            os.path.join(tls_tmp.name, "server.key"), mes_identity_file, actual_mes_reservation_url)
+        mes_reservation_url = f"https://localhost:{p66_proxy_port}/internal/erp/shipment-lot-reservation-created"
 
     now = datetime.now(timezone.utc)
     admin_jwt = sign_rs256_jwt(private_key, {
@@ -726,7 +780,16 @@ def main() -> int:
                   and actual_envelope["source"] == "/domains/erp"
                   and actual_envelope["data"] == evidence,
                   json.dumps(actual_envelope))
-            replay_code, _ = http_json_mtls(mes_reservation_url, actual_envelope, mes_identity_file, mes_ca_file)
+            check("P66 actual ERP worker retries same event after MES durable response loss",
+                  len(p66_proxy_events) >= 2
+                  and p66_proxy_events[0]["body"] == p66_proxy_events[1]["body"]
+                  and [e["backend_status"] for e in p66_proxy_events[:2]] == [202, 200]
+                  and psql_scalar(
+                      "SELECT (mes_attempts >= 2 AND mes_published_at IS NOT NULL)::text "
+                      "FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' LIMIT 1"
+                  ) == "true",
+                  json.dumps(p66_proxy_events))
+            replay_code, _ = http_json_mtls(actual_mes_reservation_url, actual_envelope, mes_identity_file, mes_ca_file)
             check("P66 exact same event replay is idempotently acknowledged by actual MES", replay_code == 200, str(replay_code))
             changed = json.loads(json.dumps(actual_envelope))
             changed["data"]["requestedQty"] = "11"
@@ -778,6 +841,9 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 p.kill()
         mock_server.shutdown()
+        if p66_proxy_server is not None:
+            p66_proxy_server.shutdown()
+            p66_proxy_server.server_close()
         if hasattr(mes_server, "shutdown"):
             mes_server.shutdown()
         else:
