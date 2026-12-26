@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AX-ERP Control Tower &amp; Copilot (MVP)</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="badge">AX-ERP</span>
+        <h1>Control Tower &amp; AI Copilot</h1>
+      </div>
+      <div class="conn">
+        <input id="apiBase" type="url" value="http://127.0.0.1:4020" aria-label="ERP API URL" />
+        <input id="jwtToken" type="password" placeholder="Keycloak Bearer JWT" aria-label="Bearer JWT" />
+        <button id="saveBtn" type="button">연결 / 새로고침</button>
+        <span id="statusDot" class="dot" title="API 상태"></span>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="executive" type="button">CEO Executive</button>
+      <button class="tab" data-tab="scm" type="button">SCM Control Tower</button>
+      <button class="tab" data-tab="production" type="button">Production / OEE</button>
+      <button class="tab" data-tab="inventory" type="button">Inventory / LOT</button>
+      <button class="tab" data-tab="copilot" type="button">AI Copilot</button>
+    </nav>
+
+    <main id="content" class="container">
+      <section id="errorBanner" class="banner hidden" role="alert"></section>
+
+      <section id="tab-executive" class="panel active">
+        <div class="kpi-grid" id="execKpis"></div>
+      </section>
+
+      <section id="tab-scm" class="panel">
+        <div class="kpi-grid" id="scmKpis"></div>
+        <div class="card">
+          <h2>자재 부족 알림 TOP 10 (MRP)</h2>
+          <table>
+            <thead>
+              <tr><th>구성 품목 ID</th><th>부족 수량</th></tr>
+            </thead>
+            <tbody id="scmShortages"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-production" class="panel">
+        <div class="kpi-grid" id="prodKpis"></div>
+        <div class="card">
+          <h2>생산 오더 상태 분포</h2>
+          <div id="prodBars" class="bars"></div>
+        </div>
+      </section>
+
+      <section id="tab-inventory" class="panel">
+        <div class="kpi-grid" id="invKpis"></div>
+      </section>
+
+      <section id="tab-copilot" class="panel">
+        <div class="card">
+          <div class="row-between">
+            <h2>일일 브리핑</h2>
+            <span id="copilotMode" class="pill">rule-based-v1</span>
+          </div>
+          <p id="briefingSummary" class="summary">토큰을 입력하고 새로고침하면 실데이터 브리핑을 생성합니다.</p>
+          <ul id="briefingRisks" class="risks"></ul>
+        </div>
+
+        <div class="card">
+          <h2>KPI / 리스크 질의응답</h2>
+          <form id="askForm" class="ask-form">
+            <input
+              id="askInput"
+              type="text"
+              placeholder="예: 이번 달 매출 현황 알려줘 / 부족 자재 리스크 / 양품률 / 미수금"
+              required
+            />
+            <button type="submit">질문하기</button>
+          </form>
+          <div id="askOutput" class="ask-output hidden"></div>
+        </div>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
