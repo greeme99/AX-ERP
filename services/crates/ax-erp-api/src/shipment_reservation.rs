@@ -521,7 +521,7 @@ pub async fn apply_reserved_issue(
     .await?;
     let mut remaining = qty;
     for (allocation_id, lot_id, reserved_qty, issued_qty) in allocations.iter_mut() {
-        let take = (reserved_qty - *issued_qty).min(remaining);
+        let take = (*reserved_qty - *issued_qty).min(remaining);
         if take <= Decimal::ZERO { continue; }
         let (lot_updated,): (bool,) = sqlx::query_as(
             "UPDATE erp.lots SET remaining_qty=remaining_qty-$2 WHERE id=$1 AND remaining_qty >= $2 RETURNING TRUE",
