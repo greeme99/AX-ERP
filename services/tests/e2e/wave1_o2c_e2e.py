@@ -289,19 +289,73 @@ def main() -> int:
         )
         check("ShipmentInstructionLine persisted", len(si_line_id) == 36, f"got '{si_line_id}'")
 
+        reservation_request_id = str(uuid.uuid4())
+        reservation_path = f"{base_url}/shipment-instruction-lines/{si_line_id}/lot-reservations"
+        code, reservation = http_json("POST", reservation_path, {
+            "requestId": reservation_request_id, "quantity": "10", "uom": "EA",
+        }, auth_headers)
+        check("FIFO pre-reservation returns stable line/LOT allocation", code == 200
+              and reservation["shipmentInstructionLineId"] == si_line_id
+              and reservation["status"] == "RESERVED"
+              and [Decimal(str(a["reservedQty"])) for a in reservation["allocations"]] == [Decimal("4"), Decimal("6")],
+              f"{code} {reservation}")
+        reservation_id = reservation["reservationId"]
+
+        code, replay_reservation = http_json("POST", reservation_path, {
+            "requestId": reservation_request_id, "quantity": "10", "uom": "EA",
+        }, auth_headers)
+        check("Same reservation request replays same immutable IDs", code == 200
+              and replay_reservation["reservationId"] == reservation_id
+              and [a["allocationId"] for a in replay_reservation["allocations"]] == [a["allocationId"] for a in reservation["allocations"]],
+              f"{code} {replay_reservation}")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": reservation_request_id, "quantity": "9", "uom": "EA",
+        }, auth_headers)
+        check("Changed reservation payload conflicts", code == 409, f"got {code}")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA",
+        }, viewer_headers)
+        check("Viewer cannot create LOT reservation", code == 403, f"got {code}")
+        code, inventory_before_issue = http_json("GET", f"{base_url}/inventory?warehouseCode={wh_code}&itemId={item_id}", headers=auth_headers)
+        check("Reservation does not post or decrement stock", code == 200
+              and Decimal(str(inventory_before_issue[0]["qtyOnHand"])) == Decimal("10"), f"{code} {inventory_before_issue}")
+
+        code, started = http_json("POST", f"{base_url}/shipment-lot-reservations/{reservation_id}/begin-dispatch", {}, auth_headers)
+        check("Pre-dispatch starts only the exact reservation", code == 200 and started["status"] == "DISPATCH_STARTED", f"{code} {started}")
+
+        # A partial WMS goods issue must consume the reserved FIFO allocation, not re-plan LOTs.
+        first_event_id = str(uuid.uuid4())
         gi_env = {
+            "id": first_event_id, "type": "wms.goods-issue.completed", "source": "urn:ax:wms",
+            "time": now.isoformat(),
+            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": si_line_id, "quantity": "3", "reservationId": reservation_id},
+        }
+        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", gi_env, secret_headers)
+        check("Reserved partial goods issue applied", code == 200 and body == {"applied": True}, f"{code} {body}")
+        code, partial = http_json("GET", f"{base_url}/shipment-lot-reservations/{reservation_id}", headers=auth_headers)
+        check("Partial issue retains remaining reserved LOT quantities", code == 200 and partial["status"] == "PARTIALLY_ISSUED"
+              and Decimal(str(partial["issuedQty"])) == Decimal("3")
+              and [Decimal(str(a["issuedQty"])) for a in partial["allocations"]] == [Decimal("3"), Decimal("0")],
+              f"{code} {partial}")
+        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", gi_env, secret_headers)
+        check("Reserved goods-issue event replay ignored", code == 200 and body == {"applied": False}, f"{code} {body}")
+
+        final_event = {
             "id": str(uuid.uuid4()), "type": "wms.goods-issue.completed", "source": "urn:ax:wms",
             "time": now.isoformat(),
-            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": si_line_id, "quantity": "10"},
+            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": si_line_id, "quantity": "7", "reservationId": reservation_id},
         }
-        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", gi_env)
-        check("WMS goods-issue applied", code == 200 and body == {"applied": True}, f"{code} {body}")
-        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", gi_env)
-        check("WMS goods-issue replay ignored", code == 200 and body == {"applied": False}, f"{code} {body}")
+        code, body = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", final_event, secret_headers)
+        check("Reserved remainder completes FIFO issue", code == 200 and body == {"applied": True}, f"{code} {body}")
+        code, committed = http_json("GET", f"{base_url}/shipment-lot-reservations/{reservation_id}", headers=auth_headers)
+        check("Reservation commits at exact allocated quantity", code == 200 and committed["status"] == "COMMITTED"
+              and Decimal(str(committed["issuedQty"])) == Decimal("10")
+              and [Decimal(str(a["issuedQty"])) for a in committed["allocations"]] == [Decimal("4"), Decimal("6")],
+              f"{code} {committed}")
 
-        # Verify FIFO LOT consumption & reconciliation
+        # Verify reserved LOT consumption & reconciliation
         consumptions = psql_scalar(f"SELECT COUNT(*) FROM erp.lot_consumptions;")
-        check("FIFO consumed across 2 LOTs", consumptions == "2", f"got {consumptions}")
+        check("Reserved FIFO consumed across 2 LOTs", consumptions == "2", f"got {consumptions}")
         code, recon = http_json("GET", f"{base_url}/lots/reconciliation", headers=auth_headers)
         check("LOT reconciliation consistent == true", code == 200 and len(recon) == 1 and recon[0]["consistent"] is True and Decimal(str(recon[0]["qtyOnHand"])) == Decimal("0"), f"{code} {recon}")
 
