@@ -109,7 +109,9 @@ def start_mtls_mes_server(temp_dir: str):
     client_ext = os.path.join(temp_dir, "client.ext")
 
     def openssl(*args):
-        subprocess.run(["openssl", *args], check=True, capture_output=True, text=True)
+        result = subprocess.run(["openssl", *args], capture_output=True, text=True)
+        if result.returncode:
+            raise RuntimeError(f"synthetic certificate generation failed: {result.stderr}")
 
     openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", ca_key,
             "-out", ca_cert, "-days", "1", "-subj", "/CN=AX-P64-Synthetic-CA")
