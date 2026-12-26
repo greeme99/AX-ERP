@@ -24,9 +24,21 @@ pub struct InventoryQuery {
     pub item_id: Option<Uuid>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdjustInventoryDto {
+    pub warehouse_code: String,
+    pub item_id: Uuid,
+    pub company_code: Option<String>,
+    pub plant_code: Option<String>,
+    pub tx_type: Option<String>,
+    pub qty_delta: Decimal,
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/inventory", get(list_inventory))
+        .route("/inventory/adjust", post(adjust_inventory))
         .route("/lots", get(list_lots))
         .route("/lots/reconciliation", get(lot_reconciliation))
         .route("/serials/:serial_no/status", post(update_serial_status))
@@ -324,4 +336,65 @@ pub async fn record_issue_fifo_lots(
     }
 
     Ok(())
+}
+
+async fn adjust_inventory(
+    State(state): State<AppState>,
+    Json(dto): Json<AdjustInventoryDto>,
+) -> Result<Json<InventoryItem>, AppError> {
+    if dto.qty_delta == Decimal::ZERO {
+        return Err(AppError::bad_request("조정 수량(qtyDelta)은 0일 수 없습니다"));
+    }
+    let tx_type = dto
+        .tx_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("ADJUST")
+        .to_uppercase();
+    if !matches!(
+        tx_type.as_str(),
+        "ADJUST" | "TRANSFER_IN" | "TRANSFER_OUT" | "CYCLE_COUNT"
+    ) {
+        return Err(AppError::bad_request("허용되지 않은 수불 유형입니다"));
+    }
+    let company_code = dto.company_code.unwrap_or_else(|| "AX".to_string());
+    let plant_code = dto.plant_code.unwrap_or_else(|| "P01".to_string());
+    let tx_id = Uuid::now_v7();
+
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        r#"
+        INSERT INTO erp.inventory_tx (id, warehouse_code, item_id, tx_type, qty_delta, ref_type, ref_id)
+        VALUES ($1, $2, $3, $4, $5, 'MANUAL_UI', $1)
+        "#,
+    )
+    .bind(tx_id)
+    .bind(&dto.warehouse_code)
+    .bind(dto.item_id)
+    .bind(&tx_type)
+    .bind(dto.qty_delta)
+    .execute(&mut *tx)
+    .await?;
+
+    let item: InventoryItem = sqlx::query_as(
+        r#"
+        INSERT INTO erp.inventory (id, warehouse_code, item_id, company_code, plant_code, qty_on_hand)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (warehouse_code, item_id)
+        DO UPDATE SET qty_on_hand = erp.inventory.qty_on_hand + EXCLUDED.qty_on_hand, updated_at = NOW()
+        RETURNING *
+        "#,
+    )
+    .bind(Uuid::now_v7())
+    .bind(&dto.warehouse_code)
+    .bind(dto.item_id)
+    .bind(&company_code)
+    .bind(&plant_code)
+    .bind(dto.qty_delta)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(item))
 }

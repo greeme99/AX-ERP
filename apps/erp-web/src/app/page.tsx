@@ -124,6 +124,11 @@ export default function ErpShellPage() {
   const [formState, setFormState] = useState<Record<string, string>>({});
   const [traceKey, setTraceKey] = useState<string>("");
   const [traceRows, setTraceRows] = useState<any[]>([]);
+  const [csvTarget, setCsvTarget] = useState<"customers" | "vendors">("customers");
+  const [csvPreview, setCsvPreview] = useState<string[][]>([]);
+  const [csvStatus, setCsvStatus] = useState<string>("");
+  const [bomItemA, setBomItemA] = useState<string>("");
+  const [bomTreeA, setBomTreeA] = useState<any[]>([]);
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
   const [salesReturns, setSalesReturns] = useState<any[]>([]);
   const [pricePolicies, setPricePolicies] = useState<any[]>([]);
@@ -1826,6 +1831,135 @@ export default function ErpShellPage() {
                   { key: "cc", header: "법인", render: (r) => r.companyCode },
                 ]}
               />
+
+              {/* MD-006 BOM 구성품 조회 */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-blue-50 px-2 py-0.5 font-mono text-xs font-bold text-tabactive">MD-006</span>
+                  <h3 className="text-sm font-bold text-slate-900">BOM 구성 · 리비전 조회</h3>
+                  <select
+                    value={bomItemA}
+                    onChange={(e) => setBomItemA(e.target.value)}
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  >
+                    <option value="">모품목 선택...</option>
+                    {itemsRef.map((it) => (
+                      <option key={it.itemId} value={it.itemId}>{it.itemCode} {it.itemName}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!token || !bomItemA}
+                    onClick={() => {
+                      erpFetch<any>(`/api/v1/engineering/bom-tree/${bomItemA}`, {}, token)
+                        .then((res) => setBomTreeA(Array.isArray(res) ? res : (res?.lines ?? res?.children ?? [])))
+                        .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                    }}
+                    className="rounded bg-tabactive px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    BOM 전개 조회
+                  </button>
+                </div>
+                {bomTreeA.length > 0 ? (
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500">
+                        <th className="py-1.5">구성품목 ID</th>
+                        <th className="py-1.5 text-right">소요량</th>
+                        <th className="py-1.5">단위</th>
+                        <th className="py-1.5">레벨</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bomTreeA.map((b, idx) => (
+                        <tr key={idx} className="border-b border-slate-100">
+                          <td className="py-1.5 font-mono">{b.componentItemId ?? b.itemId ?? "-"}</td>
+                          <td className="py-1.5 text-right tabular-nums">{b.qtyPer ?? b.qty ?? "-"}</td>
+                          <td className="py-1.5">{b.uom ?? "EA"}</td>
+                          <td className="py-1.5">{b.level ?? 1}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="text-xs text-slate-400">{token ? "모품목을 선택하고 BOM 전개 조회를 실행하세요." : emptyText}</p>
+                )}
+              </div>
+
+              {/* SY-004 데이터 이관 도구 (CSV 업로드 → 검증 → 일괄 적재) */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">SY-004</span>
+                  <h3 className="text-sm font-bold text-slate-900">데이터 이관 도구 (CSV 업로드 · 검증 · 적재)</h3>
+                  <select
+                    value={csvTarget}
+                    onChange={(e) => setCsvTarget(e.target.value as "customers" | "vendors")}
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  >
+                    <option value="customers">고객 마스터 (code,name)</option>
+                    <option value="vendors">공급사 마스터 (code,name)</option>
+                  </select>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      file.text().then((txt) => {
+                        const rows = txt
+                          .split(/\r?\n/)
+                          .map((line) => line.trim())
+                          .filter(Boolean)
+                          .map((line) => line.split(",").map((c) => c.trim()));
+                        setCsvPreview(rows.slice(1, 21));
+                        setCsvStatus(`검증 완료: 데이터 ${Math.max(0, rows.length - 1)}행 (최대 20행 미리보기)`);
+                      });
+                    }}
+                    className="text-xs"
+                  />
+                  {csvPreview.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={!token}
+                      onClick={async () => {
+                        let ok = 0;
+                        let fail = 0;
+                        for (const r of csvPreview) {
+                          const [code, name] = r;
+                          if (!code || !name) { fail += 1; continue; }
+                          try {
+                            const payload = csvTarget === "customers"
+                              ? { customerCode: code, customerName: name, companyCode, currency: "KRW" }
+                              : { vendorCode: code, vendorName: name, companyCode, currency: "KRW" };
+                            await erpFetch(`/api/v1/${csvTarget}`, { method: "POST", body: JSON.stringify(payload) }, token);
+                            ok += 1;
+                          } catch { fail += 1; }
+                        }
+                        setCsvStatus(`적재 완료: 성공 ${ok}건 / 실패(중복 포함) ${fail}건`);
+                        void loadTab("system");
+                      }}
+                      className="rounded bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      검증 행 일괄 적재
+                    </button>
+                  )}
+                </div>
+                {csvStatus && <p className="mb-2 text-xs font-semibold text-tabactive">{csvStatus}</p>}
+                {csvPreview.length > 0 && (
+                  <div className="max-h-40 overflow-y-auto rounded border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <tbody>
+                        {csvPreview.map((r, i) => (
+                          <tr key={i} className="border-b border-slate-100">
+                            <td className="px-2 py-1 font-mono">{r[0]}</td>
+                            <td className="px-2 py-1">{r[1]}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -1852,7 +1986,44 @@ export default function ErpShellPage() {
             />
           )}
           {!selectedObj && tab === "procurement" && ["iqc", "transfer", "cyclecount", "safetystock"].includes(subKey) && (
-            <ListReport title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`} filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+            <div className="space-y-3">
+              {(subKey === "transfer" || subKey === "cyclecount") && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const item = itemsRef.find((i) => i.itemId === formState.adjItem) || itemsRef[0];
+                    const wh = formState.adjWh || warehousesRef[0]?.warehouseCode || "WH-FG-01";
+                    const delta = Number(formState.adjDelta || 0);
+                    if (!item || !delta) return setError("품목과 0이 아닌 조정 수량을 입력하세요.");
+                    void runAction("재고 수불 반영", "/api/v1/inventory/adjust", {
+                      warehouseCode: wh,
+                      itemId: item.itemId,
+                      companyCode,
+                      plantCode,
+                      txType: subKey === "cyclecount" ? "CYCLE_COUNT" : formState.adjType || "ADJUST",
+                      qtyDelta: delta,
+                    });
+                  }}
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-5"
+                >
+                  <select value={formState.adjWh || ""} onChange={(e) => setFormState((s) => ({ ...s, adjWh: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {(warehousesRef.length ? warehousesRef : [{ warehouseCode: "WH-FG-01", warehouseName: "완제품창고" }, { warehouseCode: "WH-RM-01", warehouseName: "원자재창고" }]).map((w) => <option key={w.warehouseCode} value={w.warehouseCode}>{w.warehouseCode}</option>)}
+                  </select>
+                  <select value={formState.adjItem || ""} onChange={(e) => setFormState((s) => ({ ...s, adjItem: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {itemsRef.map((it) => <option key={it.itemId} value={it.itemId}>{it.itemCode} {it.itemName}</option>)}
+                  </select>
+                  <select value={formState.adjType || "ADJUST"} onChange={(e) => setFormState((s) => ({ ...s, adjType: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    <option value="ADJUST">ADJUST (조정)</option>
+                    <option value="TRANSFER_IN">TRANSFER_IN (이동입고)</option>
+                    <option value="TRANSFER_OUT">TRANSFER_OUT (이동출고)</option>
+                    <option value="CYCLE_COUNT">CYCLE_COUNT (실사)</option>
+                  </select>
+                  <input type="number" step="any" placeholder="증감수량 (+ / -)" value={formState.adjDelta || ""} onChange={(e) => setFormState((s) => ({ ...s, adjDelta: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">수불 원장 반영</button>
+                </form>
+              )}
+              <ListReport title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`} filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+            </div>
           )}
           {!selectedObj && tab === "quality" && ["iqc", "ipqc", "oqc", "ncr"].includes(subKey) && (
             <ListReport
