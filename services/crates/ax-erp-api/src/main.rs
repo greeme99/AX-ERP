@@ -133,10 +133,15 @@ async fn main() {
             post(crm_handoff_requested),
         );
 
-    let app = Router::new()
+    let api_routes = Router::new()
         .route("/health", get(health))
         .merge(protected_routes)
-        .merge(internal_routes)
+        .merge(internal_routes);
+
+    // AX-Platform 통합 표준(/api/v1)을 기본으로 제공하고 기존 무프리픽스 경로도 호환 유지한다.
+    let app = Router::new()
+        .nest("/api/v1", api_routes.clone())
+        .merge(api_routes)
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state);
