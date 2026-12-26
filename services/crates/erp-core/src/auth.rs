@@ -107,7 +107,8 @@ struct RealmAccess {
 
 #[derive(Debug, Deserialize)]
 struct Claims {
-    sub: String,
+    #[serde(default)]
+    sub: Option<String>,
     #[serde(default)]
     company_code: Option<String>,
     #[serde(default)]
@@ -214,9 +215,28 @@ pub fn verify_with_key(
         }
     }
 
-    let data = decode::<Claims>(token, key, &validation)
-        .map_err(|_| AppError::unauthorized("토큰 검증에 실패했습니다"))?;
+    let data = decode::<Claims>(token, key, &validation).map_err(|err| {
+        tracing::warn!(error = %err, issuer, audience = ?audience, "JWT validation failed");
+        AppError::unauthorized("토큰 검증에 실패했습니다")
+    })?;
     let claims = data.claims;
+
+    let actor_id = claims
+        .sub
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            claims
+                .preferred_username
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| {
+            AppError::unauthorized("토큰에 사용자 식별자(sub/preferred_username)가 없습니다")
+        })?;
 
     let mut roles = claims.roles;
     if let Some(realm) = claims.realm_access {
@@ -228,7 +248,7 @@ pub fn verify_with_key(
     }
 
     Ok(Actor {
-        actor_id: claims.sub,
+        actor_id,
         username: claims.preferred_username,
         company_code: claims.company_code,
         roles,
