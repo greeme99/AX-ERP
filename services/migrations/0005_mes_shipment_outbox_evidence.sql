@@ -8,6 +8,6 @@ ALTER TABLE erp.outbox
 
 CREATE INDEX IF NOT EXISTS idx_outbox_mes_shipment_pending
     ON erp.outbox(created_at)
-    WHERE type = 'com.ax.erp.shipment-instruction.issued.v1'
+    WHERE type IN ('com.ax.erp.shipment-instruction.issued.v1', 'erp.shipment-instruction.issued')
       AND mes_published_at IS NULL
       AND archived_at IS NULL;
