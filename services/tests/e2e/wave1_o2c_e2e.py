@@ -821,7 +821,7 @@ def main() -> int:
                   mes_evidence == "1" and p66_mes_psql_scalar(
                       f"SELECT \"eventId\" = \"envelope\"->>'id' FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
                   ) == "t", mes_evidence)
-            check("P66 unproven warehouse/Shipment join remains pending and not dispatchable",
+            check("WMS canonical warehouse UUID remains unproven and not dispatchable",
                   evidence_status == "PENDING:WMS_WAREHOUSE_UUID_PROJECTION_UNCONFIRMED",
                   evidence_status)
             check("MES created exactly one source-linked Shipment without stock allocation or dispatch",
@@ -851,7 +851,7 @@ def main() -> int:
             changed["data"]["allocations"][0]["reservedQty"] = "5"
             conflict_code, _ = http_json_mtls(mes_reservation_url, changed, mes_identity_file, mes_ca_file)
             check("P66 changed payload under same event ID conflicts at actual MES", conflict_code == 409, str(conflict_code))
-            print("P66 actual ERP Rust API/worker -> MES Nest mTLS cross-app E2E passed; no Shipment/stock/dispatch applied")
+            print("P68 actual ERP Rust API/worker -> MES Nest mTLS cross-app E2E passed; one linked MES Shipment, no stock/dispatch applied")
         else:
             delivered = [e for e in mes_events if e["uris"] == ["spiffe://ax-erp/shipment-instruction"]
                          and e["path"] == "/internal/erp/shipment-instruction-issued"]
