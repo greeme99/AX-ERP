@@ -319,6 +319,13 @@ def main() -> int:
         code, inventory_before_issue = http_json("GET", f"{base_url}/inventory?warehouseCode={wh_code}&itemId={item_id}", headers=auth_headers)
         check("Reservation does not post or decrement stock", code == 200
               and Decimal(str(inventory_before_issue[0]["qtyOnHand"])) == Decimal("10"), f"{code} {inventory_before_issue}")
+        unreserved_event = {
+            "id": str(uuid.uuid4()), "type": "wms.goods-issue.completed", "source": "urn:ax:wms",
+            "time": now.isoformat(),
+            "data": {"refType": "SHIPMENT_INSTRUCTION", "refId": si_line_id, "quantity": "1"},
+        }
+        code, _ = http_json("POST", f"{base_url}/internal/events/wms-goods-issue", unreserved_event, secret_headers)
+        check("Legacy FIFO issue is blocked while line has active preallocation", code == 409, f"got {code}")
 
         code, started = http_json("POST", f"{base_url}/shipment-lot-reservations/{reservation_id}/begin-dispatch", {}, auth_headers)
         check("Pre-dispatch starts only the exact reservation", code == 200 and started["status"] == "DISPATCH_STARTED", f"{code} {started}")
@@ -367,7 +374,7 @@ def main() -> int:
         check("POST /invoices totalAmount == 10000", code == 201 and Decimal(str(inv["totalAmount"])) == Decimal("10000"), f"{code} {inv}")
         inv_id = inv["id"]
 
-        check("BillingDue count=1 BILLED", psql_scalar(f"SELECT COUNT(*) || ':' || MIN(status) FROM erp.billing_dues WHERE sales_order_id = '{so_id}';") == "1:BILLED")
+        check("BillingDue count=2 BILLED after split issue", psql_scalar(f"SELECT COUNT(*) || ':' || MIN(status) FROM erp.billing_dues WHERE sales_order_id = '{so_id}';") == "2:BILLED")
         check("ArEntry count=1 OPEN", psql_scalar(f"SELECT COUNT(*) || ':' || MIN(status) FROM erp.ar_entries WHERE invoice_id = '{inv_id}';") == "1:OPEN")
         check("RevenueRecognition count=1 10000.00", psql_scalar(f"SELECT COUNT(*) || ':' || SUM(amount)::numeric(18,2) FROM erp.revenue_recognitions WHERE invoice_id = '{inv_id}';") == "1:10000.00")
 
