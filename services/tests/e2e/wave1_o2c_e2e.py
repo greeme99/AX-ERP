@@ -117,12 +117,12 @@ def start_mtls_mes_server(temp_dir: str):
             "-out", ca_cert, "-days", "1", "-subj", "/CN=AX-P64-Synthetic-CA")
     openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", server_key,
             "-out", server_csr, "-subj", "/CN=localhost")
-    Path(server_ext).write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\\nextendedKeyUsage=serverAuth\\n")
+    Path(server_ext).write_text("subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n")
     openssl("x509", "-req", "-in", server_csr, "-CA", ca_cert, "-CAkey", ca_key,
             "-CAcreateserial", "-out", server_cert, "-days", "1", "-extfile", server_ext)
     openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", client_key,
             "-out", client_csr, "-subj", "/CN=ax-erp-shipment-instruction")
-    Path(client_ext).write_text("subjectAltName=URI:spiffe://ax-erp/shipment-instruction\\nextendedKeyUsage=clientAuth\\n")
+    Path(client_ext).write_text("subjectAltName=URI:spiffe://ax-erp/shipment-instruction\nextendedKeyUsage=clientAuth\n")
     openssl("x509", "-req", "-in", client_csr, "-CA", ca_cert, "-CAkey", ca_key,
             "-CAcreateserial", "-out", client_cert, "-days", "1", "-extfile", client_ext)
     Path(identity_file).write_bytes(Path(client_cert).read_bytes() + Path(client_key).read_bytes())
