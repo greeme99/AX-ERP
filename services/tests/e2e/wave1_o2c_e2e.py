@@ -3,6 +3,7 @@
 
 import base64
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 import subprocess
 import sys
@@ -291,14 +292,20 @@ def main() -> int:
 
         reservation_request_id = str(uuid.uuid4())
         reservation_path = f"{base_url}/shipment-instruction-lines/{si_line_id}/lot-reservations"
-        code, reservation = http_json("POST", reservation_path, {
-            "requestId": reservation_request_id, "quantity": "10", "uom": "EA",
-        }, auth_headers)
-        check("FIFO pre-reservation returns stable line/LOT allocation", code == 200
+        reserve_payload = {"requestId": reservation_request_id, "quantity": "10", "uom": "EA"}
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            reserve_results = list(executor.map(
+                lambda _: http_json("POST", reservation_path, reserve_payload, auth_headers),
+                range(2),
+            ))
+        code, reservation = reserve_results[0]
+        concurrent_replay_ok = all(result_code == 200 and body["reservationId"] == reservation["reservationId"]
+                                   for result_code, body in reserve_results)
+        check("Concurrent identical reservation request creates one stable allocation", code == 200 and concurrent_replay_ok
               and reservation["shipmentInstructionLineId"] == si_line_id
               and reservation["status"] == "RESERVED"
               and [Decimal(str(a["reservedQty"])) for a in reservation["allocations"]] == [Decimal("4"), Decimal("6")],
-              f"{code} {reservation}")
+              f"{code} {reserve_results}")
         reservation_id = reservation["reservationId"]
 
         code, replay_reservation = http_json("POST", reservation_path, {
@@ -312,6 +319,10 @@ def main() -> int:
             "requestId": reservation_request_id, "quantity": "9", "uom": "EA",
         }, auth_headers)
         check("Changed reservation payload conflicts", code == 409, f"got {code}")
+        code, _ = http_json("POST", reservation_path, {
+            "requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA",
+        }, auth_headers)
+        check("Different request cannot exceed shipment line quantity cap", code == 409, f"got {code}")
         code, _ = http_json("POST", reservation_path, {
             "requestId": str(uuid.uuid4()), "quantity": "1", "uom": "EA",
         }, viewer_headers)
