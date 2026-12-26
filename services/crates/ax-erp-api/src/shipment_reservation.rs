@@ -238,6 +238,30 @@ async fn create_reservation(
         return Err(AppError::conflict("Line quantity exceeded", "예약 수량이 출하지시 라인의 미출고 수량을 초과합니다"));
     }
 
+    let inventory_row: Option<(Decimal,)> = sqlx::query_as(
+        "SELECT qty_on_hand FROM erp.inventory WHERE warehouse_code=$1 AND item_id=$2 FOR UPDATE",
+    )
+    .bind(&warehouse_code)
+    .bind(item_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((on_hand,)) = inventory_row else {
+        return Err(AppError::conflict("Inventory missing", "출하 품목의 ERP 창고 재고 원장이 없습니다"));
+    };
+    let active_item_reserved: (Decimal,) = sqlx::query_as(
+        r#"SELECT COALESCE(SUM(requested_qty - issued_qty), 0)
+           FROM erp.shipment_line_lot_reservations
+           WHERE warehouse_code=$1 AND item_id=$2 AND status = ANY($3)"#,
+    )
+    .bind(&warehouse_code)
+    .bind(item_id)
+    .bind(ACTIVE_STATUSES)
+    .fetch_one(&mut *tx)
+    .await?;
+    if quantity > on_hand - active_item_reserved.0 {
+        return Err(AppError::conflict("Inventory quantity exceeded", "예약 수량이 창고 품목별 미예약 ERP 재고를 초과합니다"));
+    }
+
     let lots: Vec<(Uuid, String, Decimal)> = sqlx::query_as(
         r#"SELECT id, lot_no, remaining_qty FROM erp.lots
            WHERE warehouse_code = $1 AND item_id = $2 AND remaining_qty > 0
@@ -466,7 +490,9 @@ pub async fn apply_reserved_issue(
     {
         return Err(AppError::conflict("Reservation mismatch", "출고 이벤트의 라인, 품목 또는 창고가 예약과 다릅니다"));
     }
-    if !matches!(current.status.as_str(), "DISPATCH_STARTED" | "PARTIALLY_ISSUED" | "RECONCILIATION_REQUIRED") {
+    if current.dispatch_started_at.is_none()
+        || !matches!(current.status.as_str(), "DISPATCH_STARTED" | "PARTIALLY_ISSUED" | "RECONCILIATION_REQUIRED")
+    {
         return Err(AppError::conflict("Invalid reservation state", "출고 시작된 예약만 LOT를 소비할 수 있습니다"));
     }
     if qty > current.requested_qty - current.issued_qty {
