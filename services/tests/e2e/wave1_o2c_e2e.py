@@ -417,13 +417,12 @@ def main() -> int:
         # insertion to fail and verify neither row survives the rollback.
         failed_request_id = str(uuid.uuid4())
         psql_exec("""
-            CREATE FUNCTION e2e_fail_p64_reservation_outbox() RETURNS trigger LANGUAGE plpgsql AS $
-            BEGIN
-              IF NEW.type = 'com.ax.erp.shipment-lot-reservation.created.v1' THEN
-                RAISE EXCEPTION 'synthetic P64 outbox insert failure';
+            CREATE FUNCTION e2e_fail_p64_reservation_outbox() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN
+              IF NEW.type = ''com.ax.erp.shipment-lot-reservation.created.v1'' THEN
+                RAISE EXCEPTION ''synthetic P64 outbox insert failure'';
               END IF;
               RETURN NEW;
-            END $;
+            END;';
             CREATE TRIGGER e2e_fail_p64_reservation_outbox
               BEFORE INSERT ON erp.outbox FOR EACH ROW EXECUTE FUNCTION e2e_fail_p64_reservation_outbox();
         """)
