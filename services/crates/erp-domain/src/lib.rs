@@ -274,6 +274,7 @@ pub struct ShipmentLotReservationAllocationEvidence {
 #[serde(rename_all = "camelCase")]
 pub struct ShipmentLotReservationEvidencePayload {
     pub shipment_instruction_id: Uuid,
+    pub shipment_instruction_version: i32,
     pub shipment_instruction_line_id: Uuid,
     pub reservation_id: Uuid,
     pub request_id: Uuid,

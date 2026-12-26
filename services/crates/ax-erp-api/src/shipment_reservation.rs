@@ -207,8 +207,8 @@ async fn create_reservation(
         return Ok(Json(load_reservation(&state.pool, id).await?));
     }
 
-    let line: Option<(Uuid, Uuid, Decimal, Decimal, String, String, String, String)> = sqlx::query_as(
-        r#"SELECT si.id, sil.item_id, sil.instructed_qty, sil.issued_qty, sil.uom,
+    let line: Option<(Uuid, i32, Uuid, Decimal, Decimal, String, String, String, String)> = sqlx::query_as(
+        r#"SELECT si.id, si.version, sil.item_id, sil.instructed_qty, sil.issued_qty, sil.uom,
                   si.warehouse_code, si.status, so.company_code
            FROM erp.shipment_instruction_lines sil
            JOIN erp.shipment_instructions si ON si.id = sil.shipment_instruction_id
@@ -219,7 +219,7 @@ async fn create_reservation(
     .bind(line_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((shipment_instruction_id, item_id, instructed_qty, issued_qty, line_uom, warehouse_code, si_status, company_code)) = line else {
+    let Some((shipment_instruction_id, shipment_instruction_version, item_id, instructed_qty, issued_qty, line_uom, warehouse_code, si_status, company_code)) = line else {
         return Err(AppError::not_found("출하지시 라인을 찾을 수 없습니다"));
     };
     if si_status == "CANCELLED" || si_status == "COMPLETED" {
@@ -378,6 +378,7 @@ async fn create_reservation(
     }
     let evidence = ShipmentLotReservationEvidencePayload {
         shipment_instruction_id,
+        shipment_instruction_version,
         shipment_instruction_line_id: line_id,
         reservation_id,
         request_id: dto.request_id,
