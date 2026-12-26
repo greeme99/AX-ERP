@@ -66,6 +66,7 @@ async fn main() {
 
             if let Some(url) = target {
                 let envelope = json!({
+                    "specversion": "1.0",
                     "id": row.id,
                     "type": row.event_type,
                     "source": row.source,
