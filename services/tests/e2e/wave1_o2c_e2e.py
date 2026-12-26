@@ -6,6 +6,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 import os
 import ssl
+import socket
 import subprocess
 import sys
 import tempfile
@@ -94,7 +95,13 @@ def start_mock_servers(jwks_doc: dict):
 
 
 
-def start_mtls_mes_server(temp_dir: str):
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def start_mtls_mes_server(temp_dir: str, real_mes_api_dir: str | None = None, real_mes_database_url: str | None = None):
     """Create an ephemeral synthetic CA and SPIFFE client identity; never persist credentials."""
     ca_key = os.path.join(temp_dir, "ca.key")
     ca_cert = os.path.join(temp_dir, "ca.pem")
@@ -126,6 +133,51 @@ def start_mtls_mes_server(temp_dir: str):
     openssl("x509", "-req", "-in", client_csr, "-CA", ca_cert, "-CAkey", ca_key,
             "-CAcreateserial", "-out", client_cert, "-days", "1", "-extfile", client_ext)
     Path(identity_file).write_bytes(Path(client_cert).read_bytes() + Path(client_key).read_bytes())
+
+    if real_mes_api_dir:
+        if not real_mes_database_url:
+            raise RuntimeError("P66 actual MES mode requires a synthetic MES PostgreSQL URL")
+        database_name = real_mes_database_url.split("?", 1)[0].rsplit("/", 1)[-1]
+        subprocess.run(["docker", "exec", PG_CONTAINER, "createdb", "-U", "erp_e2e", database_name],
+                       check=True, capture_output=True, text=True)
+        mes_env = os.environ.copy()
+        mes_env.update({
+            "DATABASE_URL": real_mes_database_url,
+            "PORT": str(_free_port()),
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_KEY_FILE": server_key,
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_CERT_FILE": server_cert,
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_CA_FILE": ca_cert,
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_EXPECTED_SPIFFE_URI": "spiffe://ax-erp/shipment-instruction",
+            "ERP_SHIPMENT_INSTRUCTION_MTLS_BIND_HOST": "127.0.0.1",
+        })
+        subprocess.run(["npx", "prisma", "db", "push", "--schema", "prisma/schema.prisma", "--skip-generate"],
+                       cwd=real_mes_api_dir, env=mes_env, check=True, capture_output=True, text=True, timeout=120)
+        port = _free_port()
+        mes_env["ERP_SHIPMENT_INSTRUCTION_MTLS_PORT"] = str(port)
+        mes_proc = subprocess.Popen(["node", "dist/src/main.js"], cwd=real_mes_api_dir, env=mes_env,
+                                    stdout=open(os.path.join(temp_dir, "p66-mes.log"), "wb"),
+                                    stderr=subprocess.STDOUT)
+        context = ssl.create_default_context(cafile=ca_cert)
+        context.load_cert_chain(identity_file)
+        probe_url = f"https://localhost:{port}/internal/erp/shipment-lot-reservation-created"
+        probe = urllib.request.Request(probe_url, data=b"{", headers={"Content-Type": "application/json"}, method="POST")
+        deadline = time.time() + 45
+        while time.time() < deadline:
+            if mes_proc.poll() is not None:
+                mes_log = Path(os.path.join(temp_dir, "p66-mes.log")).read_text(errors="replace")
+                raise RuntimeError("P66 actual MES Nest process exited before the mTLS listener became ready: "
+                                   + mes_log[-4000:])
+            try:
+                with urllib.request.urlopen(probe, context=context, timeout=1):
+                    pass
+            except urllib.error.HTTPError as error:
+                if error.code == 400:
+                    return mes_proc, port, ca_cert, identity_file, []
+                raise
+            except Exception:
+                time.sleep(0.25)
+        mes_proc.terminate()
+        raise RuntimeError("P66 actual MES Nest mTLS listener did not become ready")
 
     received = []
 
@@ -159,6 +211,53 @@ def start_mtls_mes_server(temp_dir: str):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, server.server_address[1], ca_cert, identity_file, received
+
+def start_mtls_response_loss_proxy(temp_dir: str, ca_file: str, server_cert: str, server_key: str,
+                                     client_identity: str, target_url: str):
+    received = []
+    class ProxyHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length)
+            context = ssl.create_default_context(cafile=ca_file)
+            context.load_cert_chain(client_identity)
+            forward = urllib.request.Request(target_url, data=raw,
+                                             headers={"Content-Type": "application/json"}, method="POST")
+            try:
+                with urllib.request.urlopen(forward, context=context, timeout=10) as response:
+                    backend_status = response.status
+                    backend_body = response.read()
+            except urllib.error.HTTPError as error:
+                backend_status = error.code
+                backend_body = error.read()
+            body = json.loads(raw.decode("utf-8"))
+            received.append({"body": body, "backend_status": backend_status})
+            if len(received) == 1:
+                # The actual MES has durably committed the event; intentionally lose only this response.
+                self.close_connection = True
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                self.connection.close()
+                return
+            self.send_response(backend_status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(backend_body)))
+            self.end_headers()
+            self.wfile.write(backend_body)
+        def log_message(self, format, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), ProxyHandler)
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(server_cert, server_key)
+    context.load_verify_locations(cafile=ca_file)
+    context.verify_mode = ssl.CERT_REQUIRED
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, server.server_address[1], received
+
 
 def http_json(method: str, url: str, payload=None, headers=None):
     hdrs = {"Accept": "application/json"}
@@ -213,6 +312,30 @@ def psql_exec(sql: str):
     subprocess.run(cmd, check=True, capture_output=True, text=True)
 
 
+def p66_mes_psql_scalar(sql: str) -> str:
+    database_name = os.environ.get("P66_MES_DATABASE_URL", "").split("?", 1)[0].rsplit("/", 1)[-1]
+    cmd = ["docker", "exec", PG_CONTAINER, "psql", "-U", "erp_e2e", "-d", database_name, "-t", "-A", "-c", sql]
+    return subprocess.check_output(cmd, text=True).strip()
+
+
+def http_json_mtls(url: str, payload, identity_file: str, ca_file: str):
+    context = ssl.create_default_context(cafile=ca_file)
+    context.load_cert_chain(identity_file)
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers={"Accept": "application/json", "Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, context=context, timeout=10) as response:
+            raw = response.read().decode("utf-8")
+            return response.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode("utf-8")
+        try:
+            body = json.loads(raw) if raw else None
+        except json.JSONDecodeError:
+            body = raw
+        return error.code, body
+
+
 def check(label: str, cond: bool, detail: str = ""):
     if not cond:
         raise AssertionError(f"FAIL: {label} ({detail})")
@@ -240,11 +363,21 @@ def main() -> int:
     }
     mock_server, mock_port, relayed_events = start_mock_servers(jwks_doc)
     tls_tmp = tempfile.TemporaryDirectory(prefix="ax-p64-mtls-")
-    mes_server, mes_port, mes_ca_file, mes_identity_file, mes_events = start_mtls_mes_server(tls_tmp.name)
+    p66_mes_api_dir = os.environ.get("P66_MES_API_DIR")
+    p66_mes_database_url = os.environ.get("P66_MES_DATABASE_URL")
+    mes_server, mes_port, mes_ca_file, mes_identity_file, mes_events = start_mtls_mes_server(
+        tls_tmp.name, p66_mes_api_dir, p66_mes_database_url)
     issuer = f"http://127.0.0.1:{mock_port}/realms/ax-enterprise"
     wms_relay_url = f"http://127.0.0.1:{mock_port}/wms-relay"
     mes_relay_url = f"https://localhost:{mes_port}/internal/erp/shipment-instruction-issued"
-    mes_reservation_url = f"https://localhost:{mes_port}/internal/erp/shipment-lot-reservation-created"
+    actual_mes_reservation_url = f"https://localhost:{mes_port}/internal/erp/shipment-lot-reservation-created"
+    mes_reservation_url = actual_mes_reservation_url
+    p66_proxy_server, p66_proxy_events = None, []
+    if p66_mes_api_dir:
+        p66_proxy_server, p66_proxy_port, p66_proxy_events = start_mtls_response_loss_proxy(
+            tls_tmp.name, mes_ca_file, os.path.join(tls_tmp.name, "server.pem"),
+            os.path.join(tls_tmp.name, "server.key"), mes_identity_file, actual_mes_reservation_url)
+        mes_reservation_url = f"https://localhost:{p66_proxy_port}/internal/erp/shipment-lot-reservation-created"
 
     now = datetime.now(timezone.utc)
     admin_jwt = sign_rs256_jwt(private_key, {
@@ -330,6 +463,12 @@ def main() -> int:
         check("MDM item upsert applied", code == 200 and body == {"applied": True}, f"{code} {body}")
         code, body = http_json("POST", f"{base_url}/internal/events/mdm-item-upserted", item_env, secret_headers)
         check("MDM item upsert replay ignored", code == 200 and body == {"applied": False}, f"{code} {body}")
+        if p66_mes_api_dir:
+            p66_mes_psql_scalar(
+                f"INSERT INTO \"Item\" (\"id\", \"itemCode\", \"mdmItemId\", \"name\", \"itemType\", \"unit\", \"updatedAt\") "
+                f"VALUES ('p66-{item_id[:8]}', '{item_env['data']['itemCode']}', '{item_id}', 'P66 synthetic item', 'PRODUCT', 'EA', NOW()) "
+                f"ON CONFLICT (\"mdmItemId\") DO NOTHING RETURNING \"id\";"
+            )
 
         wh_id = str(uuid.uuid4())
         wh_code = f"WH-{wh_id[:6].upper()}"
@@ -591,7 +730,17 @@ def main() -> int:
                 "SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' "
                 "AND mes_published_at IS NULL;"
             )
-            if unpublished == "0" and mes_pending == "0" and reservation_pending == "0" and len(relayed_events) >= 1 and len(mes_events) >= 3:
+            if p66_mes_api_dir:
+                correlated = p66_mes_psql_scalar(
+                    f"SELECT COUNT(*) FROM \"ErpShipmentInstructionCorrelation\" WHERE \"salesOrderId\"='{so_id}'"
+                )
+                mes_evidence = p66_mes_psql_scalar(
+                    f"SELECT COUNT(*) FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
+                )
+                receiver_ready = correlated == "1" and mes_evidence == "1"
+            else:
+                receiver_ready = len(relayed_events) >= 1 and len(mes_events) >= 3
+            if unpublished == "0" and mes_pending == "0" and reservation_pending == "0" and receiver_ready:
                 break
             time.sleep(0.2)
         check("Outbox worker drained all events (published_at set)", unpublished == "0", f"unpublished={unpublished}")
@@ -602,34 +751,83 @@ def main() -> int:
                 and e["body"]["source"] == "/domains/erp" for e in relayed_events),
             str(relayed_events),
         )
-        delivered = [e for e in mes_events if e["uris"] == ["spiffe://ax-erp/shipment-instruction"]
-                     and e["path"] == "/internal/erp/shipment-instruction-issued"]
-        check("ERP MES relay uses verified mTLS service identity and exact P63 route",
-              len(delivered) >= 2, f"received={len(delivered)}")
-        check("MES retry keeps identical event id and canonical payload after a 503",
-              len(delivered) >= 2 and delivered[0]["body"] == delivered[1]["body"]
-              and delivered[0]["body"]["specversion"] == "1.0"
-              and delivered[0]["body"]["type"] == "com.ax.erp.shipment-instruction.issued.v1"
-              and delivered[0]["body"]["source"] == "/domains/erp"
-              and delivered[0]["body"]["datacontenttype"] == "application/json",
-              str([e["body"] for e in delivered[:2]]))
-        check("MES outbox acknowledgement is recorded independently from WMS delivery",
-              psql_scalar(
-                  "SELECT (mes_attempts >= 2 AND mes_published_at IS NOT NULL)::text "
-                  "FROM erp.outbox WHERE type='com.ax.erp.shipment-instruction.issued.v1' LIMIT 1"
-              ) == "true", "MES delivery marker")
-        reservation_deliveries = [e for e in mes_events
-                                  if e["path"] == "/internal/erp/shipment-lot-reservation-created"
-                                  and e["uris"] == ["spiffe://ax-erp/shipment-instruction"]]
-        check("MES durably acknowledges exact reservation/LOT evidence through the separate mTLS route",
-              len(reservation_deliveries) == 1
-              and reservation_deliveries[0]["body"]["type"] == "com.ax.erp.shipment-lot-reservation.created.v1"
-              and reservation_deliveries[0]["body"]["source"] == "/domains/erp"
-              and reservation_deliveries[0]["body"]["data"] == evidence
-              and psql_scalar(
-                  "SELECT (mes_attempts >= 1 AND mes_published_at IS NOT NULL)::text "
-                  "FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' LIMIT 1"
-              ) == "true", str(reservation_deliveries))
+        if p66_mes_api_dir:
+            mes_instruction_count = p66_mes_psql_scalar(
+                f"SELECT COUNT(*) FROM \"ErpShipmentInstructionCorrelation\" WHERE \"salesOrderId\"='{so_id}'"
+            )
+            mes_evidence = p66_mes_psql_scalar(
+                f"SELECT COUNT(*) FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
+            )
+            evidence_status = p66_mes_psql_scalar(
+                f"SELECT \"status\" || ':' || \"pendingReason\" FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
+            )
+            check("P66 exact ERP shipment instruction reached actual MES correlation inbox",
+                  mes_instruction_count == "1", mes_instruction_count)
+            check("P66 FIFO reservation reached actual MES durable evidence inbox",
+                  mes_evidence == "1" and p66_mes_psql_scalar(
+                      f"SELECT \"eventId\" = \"envelope\"->>'id' FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
+                  ) == "t", mes_evidence)
+            check("P66 unproven warehouse/Shipment join remains pending and not dispatchable",
+                  evidence_status == "PENDING:WMS_WAREHOUSE_UUID_PROJECTION_AND_MES_SHIPMENT_LINK_UNCONFIRMED",
+                  evidence_status)
+            check("P66 event receipt created no MES shipment, allocation, or issue reservation",
+                  p66_mes_psql_scalar('SELECT (SELECT COUNT(*) FROM "Shipment") + (SELECT COUNT(*) FROM "ShipmentLineAllocation") + (SELECT COUNT(*) FROM "ShipmentIssueReservation")') == "0")
+            actual_envelope = json.loads(p66_mes_psql_scalar(
+                f"SELECT \"envelope\"::text FROM \"ErpShipmentLotReservationEvidence\" WHERE \"erpReservationId\"='{reservation_id}'"
+            ))
+            check("P66 MES inbox stores the exact ERP CloudEvent identity and payload",
+                  actual_envelope["type"] == "com.ax.erp.shipment-lot-reservation.created.v1"
+                  and actual_envelope["source"] == "/domains/erp"
+                  and actual_envelope["data"] == evidence,
+                  json.dumps(actual_envelope))
+            check("P66 actual ERP worker retries same event after MES durable response loss",
+                  len(p66_proxy_events) >= 2
+                  and p66_proxy_events[0]["body"] == p66_proxy_events[1]["body"]
+                  and [e["backend_status"] for e in p66_proxy_events[:2]] == [202, 200]
+                  and psql_scalar(
+                      "SELECT (mes_attempts >= 2 AND mes_published_at IS NOT NULL)::text "
+                      "FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' LIMIT 1"
+                  ) == "true",
+                  json.dumps(p66_proxy_events))
+            replay_code, _ = http_json_mtls(actual_mes_reservation_url, actual_envelope, mes_identity_file, mes_ca_file)
+            check("P66 exact same event replay is idempotently acknowledged by actual MES", replay_code == 200, str(replay_code))
+            changed = json.loads(json.dumps(actual_envelope))
+            changed["data"]["requestedQty"] = "11"
+            changed["data"]["allocations"][0]["reservedQty"] = "5"
+            conflict_code, _ = http_json_mtls(mes_reservation_url, changed, mes_identity_file, mes_ca_file)
+            check("P66 changed payload under same event ID conflicts at actual MES", conflict_code == 409, str(conflict_code))
+            print("P66 actual ERP Rust API/worker -> MES Nest mTLS cross-app E2E passed; no Shipment/stock/dispatch applied")
+        else:
+            delivered = [e for e in mes_events if e["uris"] == ["spiffe://ax-erp/shipment-instruction"]
+                         and e["path"] == "/internal/erp/shipment-instruction-issued"]
+        if not p66_mes_api_dir:
+            check("ERP MES relay uses verified mTLS service identity and exact P63 route",
+                  len(delivered) >= 2, f"received={len(delivered)}")
+            check("MES retry keeps identical event id and canonical payload after a 503",
+                  len(delivered) >= 2 and delivered[0]["body"] == delivered[1]["body"]
+                  and delivered[0]["body"]["specversion"] == "1.0"
+                  and delivered[0]["body"]["type"] == "com.ax.erp.shipment-instruction.issued.v1"
+                  and delivered[0]["body"]["source"] == "/domains/erp"
+                  and delivered[0]["body"]["datacontenttype"] == "application/json",
+                  str([e["body"] for e in delivered[:2]]))
+        if not p66_mes_api_dir:
+            check("MES outbox acknowledgement is recorded independently from WMS delivery",
+                  psql_scalar(
+                      "SELECT (mes_attempts >= 2 AND mes_published_at IS NOT NULL)::text "
+                      "FROM erp.outbox WHERE type='com.ax.erp.shipment-instruction.issued.v1' LIMIT 1"
+                  ) == "true", "MES delivery marker")
+            reservation_deliveries = [e for e in mes_events
+                                      if e["path"] == "/internal/erp/shipment-lot-reservation-created"
+                                      and e["uris"] == ["spiffe://ax-erp/shipment-instruction"]]
+            check("MES durably acknowledges exact reservation/LOT evidence through the separate mTLS route",
+                  len(reservation_deliveries) == 1
+                  and reservation_deliveries[0]["body"]["type"] == "com.ax.erp.shipment-lot-reservation.created.v1"
+                  and reservation_deliveries[0]["body"]["source"] == "/domains/erp"
+                  and reservation_deliveries[0]["body"]["data"] == evidence
+                  and psql_scalar(
+                      "SELECT (mes_attempts >= 1 AND mes_published_at IS NOT NULL)::text "
+                      "FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' LIMIT 1"
+                  ) == "true", str(reservation_deliveries))
 
         print("ALL FULL-LOOP O2C + MM + LOT/FIFO + RBAC + CANONICAL INSTRUCTION/RESERVATION OUTBOX + MES mTLS E2E CHECKS PASSED")
         return 0
@@ -643,7 +841,17 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 p.kill()
         mock_server.shutdown()
-        mes_server.shutdown()
+        if p66_proxy_server is not None:
+            p66_proxy_server.shutdown()
+            p66_proxy_server.server_close()
+        if hasattr(mes_server, "shutdown"):
+            mes_server.shutdown()
+        else:
+            mes_server.terminate()
+            try:
+                mes_server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                mes_server.kill()
         tls_tmp.cleanup()
 
 
