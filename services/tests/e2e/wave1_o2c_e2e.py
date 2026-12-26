@@ -164,7 +164,9 @@ def start_mtls_mes_server(temp_dir: str, real_mes_api_dir: str | None = None, re
         deadline = time.time() + 45
         while time.time() < deadline:
             if mes_proc.poll() is not None:
-                raise RuntimeError("P66 actual MES Nest process exited before the mTLS listener became ready")
+                mes_log = Path(os.path.join(temp_dir, "p66-mes.log")).read_text(errors="replace")
+                raise RuntimeError("P66 actual MES Nest process exited before the mTLS listener became ready: "
+                                   + mes_log[-4000:])
             try:
                 with urllib.request.urlopen(probe, context=context, timeout=1):
                     pass
