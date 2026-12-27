@@ -118,6 +118,7 @@ import {
   AuditLogSearchPanel,
   MissingStdCostPanel,
 } from "@/components/OpsWave5Panels";
+import { KpiComparePanel } from "@/components/OpsWave8Panels";
 
 interface Paged<T> {
   items: T[];
@@ -174,6 +175,7 @@ export default function ErpShellPage() {
   const [trends, setTrends] = useState<{ salesTrend: any[]; inventoryMovementTrend: any[] } | null>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [opsAlerts, setOpsAlerts] = useState<{ outboxDlq: number; pendingReopen: number; unresolvedChecks: number; totalCount: number } | null>(null);
+  const [runtimeStatus, setRuntimeStatus] = useState<{ version?: string; erpTableCount?: number; outboxDlq?: number } | null>(null);
   const [question, setQuestion] = useState("");
   const [copilotReply, setCopilotReply] = useState("");
 
@@ -705,9 +707,19 @@ export default function ErpShellPage() {
               aria-label="환경 설정"
               title="환경 설정"
               onClick={() => {
-                setSettingsOpen((v) => !v);
+                const next = !settingsOpen;
+                setSettingsOpen(next);
                 setBellOpen(false);
                 setContextOpen(false);
+                if (next && token) {
+                  void erpFetch<{ version?: string; erpTableCount?: number; outboxDlq?: number }>(
+                    "/api/v1/system/runtime-status",
+                    {},
+                    token,
+                  )
+                    .then((res) => setRuntimeStatus(res))
+                    .catch(() => undefined);
+                }
               }}
               className="rounded p-1.5 hover:bg-white/10"
             >
@@ -747,6 +759,14 @@ export default function ErpShellPage() {
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-700">
                     <span>단축키 도움말</span>
                     <ShortcutHintBadge />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 text-[10px] text-slate-600">
+                    <span>런타임</span>
+                    <span>
+                      {runtimeStatus
+                        ? `v${runtimeStatus.version ?? "0.1.0"} · ${runtimeStatus.erpTableCount ?? 0}T · DLQ ${runtimeStatus.outboxDlq ?? 0}`
+                        : "조회 대기"}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2203,6 +2223,7 @@ export default function ErpShellPage() {
               </div>
               <KpiSnapshotPanel token={token} companyCode={companyCode} periodKey={period} />
               <KpiTrendPanel token={token} companyCode={companyCode} />
+              <KpiComparePanel token={token} periodKey={period} />
               <CostAnomalyPanel token={token} companyCode={companyCode} />
               <PeriodReopenPanel token={token} companyCode={companyCode} periodKey={period} />
               <CarryForwardPanel token={token} companyCode={companyCode} periodKey={period} />

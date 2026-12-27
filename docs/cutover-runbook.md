@@ -1,11 +1,11 @@
 # AX-ERP `:4020` / `:5184` Rust 전환 (Cutover) 런북
 
 > 대상: `ax-erp-api` (`:4020`), `ax-erp-worker` (Outbox/MES mTLS 릴레이), `apps/erp-web` (Next.js 15 `:5184`)
-> 전제: 중앙 PostgreSQL `axedp` (`erp` 스키마, **`0001`–`0037` 마이그레이션 · `85개 테이블`**), Keycloak(`ax-enterprise`, `:8081`), `AX-WMS`(`:4030`)
+> 전제: 중앙 PostgreSQL `axedp` (`erp` 스키마, **`0001`–`0039` 마이그레이션 · `86개 테이블`**), Keycloak(`ax-enterprise`, `:8081`), `AX-WMS`(`:4030`)
 
-## 1. 사전 확인 (Wave A~AZ · Ops Wave 1~4 완주 기준)
+## 1. 사전 확인 (Wave A~AZ · Ops Wave 1~8 완주 기준)
 1. **스키마 및 정본 데이터 확인**:
-   - `erp` 스키마 `85개 테이블` (`0001`–`0037`) 적용 완료 여부 확인
+   - `erp` 스키마 `86개 테이블` (`0001`–`0039`) 적용 완료 여부 확인
    - 기본 세금코드 4개국(`KR_VAT_10`, `US_SALES_8`, `JP_CT_10`, `VN_VAT_8`) 시드 확인 (`POST /api/v1/finance/tax-codes/seed-defaults?companyCode=AX`)
    - 필요 시 `DEMO` 6개월 시드 정리 (`services/migrations/cleanup_demo.sql`)
 2. **보안 설정 확인 (`:4020`)**:

@@ -17,6 +17,17 @@ export function AuditLogSearchPanel({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [rows, setRows] = useState<any[]>([]);
+  const [detail, setDetail] = useState<any>(null);
+
+  async function openDetail(id: string) {
+    if (!token) return;
+    try {
+      const res = await erpFetch<any>(`/api/v1/system/audit-logs/${id}`, {}, token);
+      setDetail(res);
+    } catch {
+      // silent
+    }
+  }
 
   const search = useCallback(async () => {
     if (!token) return;
@@ -106,7 +117,11 @@ export function AuditLogSearchPanel({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-slate-100">
+              <tr
+                key={r.id}
+                onClick={() => void openDetail(r.id)}
+                className="cursor-pointer border-b border-slate-100 hover:bg-blue-50/50"
+              >
                 <td className="py-1 pr-2 text-[11px] text-slate-500">
                   {String(r.createdAt ?? "").slice(0, 19).replace("T", " ")}
                 </td>
@@ -126,6 +141,34 @@ export function AuditLogSearchPanel({
           </tbody>
         </table>
       </div>
+      {detail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setDetail(null)}>
+          <div className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-slate-900">
+                감사로그 상세 · {detail.tableName} ({detail.action})
+              </h4>
+              <button type="button" onClick={() => setDetail(null)} className="rounded bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200">
+                닫기
+              </button>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div>
+                <div className="mb-1 text-[11px] font-bold text-slate-500">Before JSON</div>
+                <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-slate-100">
+                  {JSON.stringify(detail.beforeJson ?? null, null, 2)}
+                </pre>
+              </div>
+              <div>
+                <div className="mb-1 text-[11px] font-bold text-slate-500">After JSON</div>
+                <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-emerald-200">
+                  {JSON.stringify(detail.afterJson ?? null, null, 2)}
+                </pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
