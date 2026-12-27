@@ -155,6 +155,11 @@ import {
   TransferLaneSummaryPanel,
 } from "@/components/Batch11GapPanels";
 import {
+  ChannelHealthPanel,
+  InspectionSourceMatrixPanel,
+  PrPoHealthPanel,
+} from "@/components/Batch13GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1734,6 +1739,7 @@ export default function ErpShellPage() {
               </div>
               <SalesStatusSummaryPanel token={token} companyCode={companyCode} />
               <SalesFunnelPanel token={token} companyCode={companyCode} />
+              <ChannelHealthPanel token={token} companyCode={companyCode} />
               <ChannelAnalyticsPanel token={token} companyCode={companyCode} />
               <ListReport
                 title={`채널별 수주 상세 (SD-007 · MCTA · ${channelFilter === "ALL" ? "전체" : channelFilter})`}
@@ -1987,6 +1993,7 @@ export default function ErpShellPage() {
                   <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">PR 저장</button>
                 </form>
               )}
+              <PrPoHealthPanel token={token} companyCode={companyCode} />
               <PrPoSummaryPanel token={token} companyCode={companyCode} />
               <ListReport title="구매요청 (MM-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseRequests)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "PR번호", render: (r) => r.prNo }, { key: "q", header: "수량", align: "right", render: (r) => r.quantity }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => r.status === "DRAFT" ? <button type="button" onClick={() => void runAction("PR 승인", `/api/v1/purchase-requests/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button> : null }]} />
             </div>
@@ -2733,6 +2740,7 @@ export default function ErpShellPage() {
             <div className="space-y-4">
               {subKey === "ncr" && <NcrDefectPpmPanel token={token} />}
               {subKey === "ncr" && <NcrSummaryPanel token={token} />}
+              {(subKey === "iqc" || subKey === "ipqc" || subKey === "oqc") && <InspectionSourceMatrixPanel token={token} />}
               {(subKey === "iqc" || subKey === "ipqc" || subKey === "oqc") && <InspectionSummaryPanel token={token} />}
               <ListReport
                 title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
