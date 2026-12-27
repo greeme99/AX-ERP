@@ -115,6 +115,11 @@ import {
   VendorEvalSummaryPanel,
 } from "@/components/Batch3GapPanels";
 import {
+  MrpSummaryPanel,
+  PrPoSummaryPanel,
+  SalesFunnelPanel,
+} from "@/components/Batch4GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1691,6 +1696,7 @@ export default function ErpShellPage() {
                   <div className="mt-1 text-xl font-bold tabular-nums">{salesReturns.length}건</div>
                 </div>
               </div>
+              <SalesFunnelPanel token={token} companyCode={companyCode} />
               <ListReport
                 title={`채널별 수주 상세 (SD-007 · MCTA · ${channelFilter === "ALL" ? "전체" : channelFilter})`}
                 filterText={filterText}
@@ -1942,6 +1948,7 @@ export default function ErpShellPage() {
                   <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">PR 저장</button>
                 </form>
               )}
+              <PrPoSummaryPanel token={token} companyCode={companyCode} />
               <ListReport title="구매요청 (MM-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseRequests)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "PR번호", render: (r) => r.prNo }, { key: "q", header: "수량", align: "right", render: (r) => r.quantity }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => r.status === "DRAFT" ? <button type="button" onClick={() => void runAction("PR 승인", `/api/v1/purchase-requests/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button> : null }]} />
             </div>
           )}
@@ -2609,19 +2616,22 @@ export default function ErpShellPage() {
             />
           )}
           {!selectedObj && tab === "production" && ["forecast", "mps", "mes"].includes(subKey) && (
-            <ListReport
-              title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(subKey === "forecast" || subKey === "mps" ? mrpRows : prodOrders)}
-              rowKey={(r) => r.id ?? r.componentItemId}
-              emptyMessage={emptyText}
-              columns={
-                subKey === "forecast" || subKey === "mps"
-                  ? [{ key: "it", header: "품목 ID", render: (r) => r.componentItemId }, { key: "g", header: "수요/총소요", align: "right", render: (r) => r.grossRequirement }, { key: "h", header: "현재고", align: "right", render: (r) => r.onHandQty }, { key: "s", header: "부족", align: "right", render: (r) => r.shortageQty }]
-                  : [{ key: "no", header: "오더번호", render: (r) => r.orderNo }, { key: "st", header: "상태", render: (r) => r.status }, { key: "p", header: "계획", align: "right", render: (r) => r.plannedQty }, { key: "c", header: "양품", align: "right", render: (r) => r.completedQty }]
-              }
-            />
+            <div className="space-y-4">
+              <MrpSummaryPanel token={token} companyCode={companyCode} />
+              <ListReport
+                title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(subKey === "forecast" || subKey === "mps" ? mrpRows : prodOrders)}
+                rowKey={(r) => r.id ?? r.componentItemId}
+                emptyMessage={emptyText}
+                columns={
+                  subKey === "forecast" || subKey === "mps"
+                    ? [{ key: "it", header: "품목 ID", render: (r) => r.componentItemId }, { key: "g", header: "수요/총소요", align: "right", render: (r) => r.grossRequirement }, { key: "h", header: "현재고", align: "right", render: (r) => r.onHandQty }, { key: "s", header: "부족", align: "right", render: (r) => r.shortageQty }]
+                    : [{ key: "no", header: "오더번호", render: (r) => r.orderNo }, { key: "st", header: "상태", render: (r) => r.status }, { key: "p", header: "계획", align: "right", render: (r) => r.plannedQty }, { key: "c", header: "양품", align: "right", render: (r) => r.completedQty }]
+                }
+              />
+            </div>
           )}
           {!selectedObj && tab === "procurement" && ["iqc", "transfer", "cyclecount", "safetystock"].includes(subKey) && (
             <div className="space-y-3">
