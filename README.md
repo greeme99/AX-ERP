@@ -8,7 +8,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 | 영역 | 경로 | 설명 |
 |---|---|---|
-| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0026` 마이그레이션, 72 tables) |
+| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0028` 마이그레이션, 74 tables) |
 | **Next.js 15 통합 웹 UI** | `apps/erp-web` | 9대 영역 전체 메뉴, 전채널 수주, `SmartGrid`, `TabbedObjectPage`, `사용자 가이드`, PKCE SSO + `refresh_token` 자동 갱신 (`:5184`) |
 | **Outbox Relay Worker** | `services/crates/ax-erp-worker` | CloudEvents `1.0` 멀티 라우팅(`WMS`/`EIS`/`CRM`/`Archive`), 재시도 및 DLQ |
 | **공통 / 도메인 / 동기화** | `services/crates/{erp-core,erp-domain,erp-master-sync}` | Keycloak RS256 JWKS(`aud=ax-erp-api`, `sub`), 동적 채번(`{SEQ:N}`), MDM/WMS/CRM 멱등 동기화 |
@@ -17,7 +17,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 ## 구현 완료 범위
 
-### 1. 코어 도메인 & 마이그레이션 (`0001`~`0026`)
+### 1. 코어 도메인 & 마이그레이션 (`0001`~`0028`)
 - **Wave 1 O2C & 전채널 수주 (`0012`)**: 고객·수주(`B2B_CRM`, `B2B_PRM`, `B2C`, `ONLINE`, `D2C`)·출하지시·WMS 출고소비(멱등)·송장/AR/매출인식
 - **Phase 2 코어 (`0002`~`0011`)**: Procurement(MM), Inventory/LOT·Serial(FIFO), Production/MRP(MES 대사), Quality(QMS/SPC `Cp·Cpk`/CAPA), FI/CO(복식부기/시산표/AR·AP/`KR_VAT_10`), Engineering(BOM/ECO), SCM(예측/MAPE/S&OP), `MFDS` 우선 UDI/Genealogy, 환율·가격정책·원가 실행
 - **Wave A — SAP 데이터 정합성 (`0013`)**: `erp.audit_logs`(`before/after JSON`), `erp.fiscal_period_closes` 유니크 잠금, `ensure_period_open()`(`HTTP 409`), `SY-007` 감사로그 / `FI-007` 월말마감 UI
@@ -41,6 +41,10 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Wave R — 손익분기점(BEP) · 부문별 손익계산서**: `POST /finance/bep-analysis`(공헌이익률·BEP·MOS), `GET /finance/segment-pl`(매출−변동비−상각비)
 - **Wave S — 경영 KPI 드릴다운 · 단축키 치트시트(`?`)**: 대시보드 KPI 카드 클릭 → 메뉴 자동 이동, 전역 `?` 단축키 도움말 모달
 - **Wave T — MFDS UDI 라벨 발행 이력 · 감사패키지 Export (`0026`)**: `GET/POST /quality/udi-labels`(`MFDS` 기본, `FDA`/`EU_MDR` 확장), `GET /system/audit-bundle`(단일 JSON 다운로드)
+- **Wave U — 은행 입출금 대사 (`0027`)**: `GET/POST /finance/bank-tx`(`FF67`, `OPEN` AR/AP 자동 매칭 후보 제시), `POST /finance/bank-match`(중복 매칭 `409`)
+- **Wave V — 원자재 PPV · 표준원가 개정 시뮬레이터**: `GET /costing/ppv`, `POST /costing/std-revise-simulate`(단가 변동률·연간 영향액)
+- **Wave W — 컬럼 개인화 · 알림센터 읽음/보류 (`0028`)**: `ListReport` 컬럼 표시/숨김(`localStorage`), `GET/POST /dashboard/alert-states`(`ACK`/`SNOOZE`)
+- **Wave X — 내부거래 잔액 대사 · 연결 현금흐름 요약**: `GET /finance/ic-reconcile`, `GET /finance/consolidated-cashflow`
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템

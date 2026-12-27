@@ -1,7 +1,7 @@
 // SAP Fiori List Report 공통 패턴 컴포넌트 (CSV 다운로드·인쇄·상단 액션 지원)
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Download, Printer } from "lucide-react";
 
 export interface ColumnDef<T> {
@@ -36,6 +36,39 @@ export function ListReport<T>({
   primaryAction,
   emptyMessage = "조회된 데이터가 없습니다.",
 }: ListReportProps<T>) {
+  const storageKey = `ax_erp_cols_${title}`;
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
+  const [colMenuOpen, setColMenuOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setHiddenKeys(parsed);
+      } else {
+        setHiddenKeys([]);
+      }
+    } catch {
+      setHiddenKeys([]);
+    }
+  }, [storageKey]);
+
+  const toggleCol = (key: string) => {
+    setHiddenKeys((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  };
+
+  const visibleCols = columns.filter((c) => !hiddenKeys.includes(c.key));
+  const activeCols = visibleCols.length > 0 ? visibleCols : columns;
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 px-5 py-3">
@@ -69,6 +102,29 @@ export function ListReport<T>({
           >
             프리셋
           </button>
+          <div className="relative no-print">
+            <button
+              type="button"
+              onClick={() => setColMenuOpen((v) => !v)}
+              className="rounded-lg border border-slate-300 px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              컬럼
+            </button>
+            {colMenuOpen && (
+              <div className="absolute right-0 top-9 z-20 min-w-[160px] rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+                {columns.map((c) => (
+                  <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-slate-50">
+                    <input
+                      type="checkbox"
+                      checked={!hiddenKeys.includes(c.key)}
+                      onChange={() => toggleCol(c.key)}
+                    />
+                    <span>{c.header}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
           {onExportCsv && (
             <button
               type="button"
@@ -94,7 +150,7 @@ export function ListReport<T>({
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50 text-slate-600">
-              {columns.map((c) => (
+              {activeCols.map((c) => (
                 <th
                   key={c.key}
                   className={`whitespace-nowrap border-b border-slate-200 px-4 py-2.5 text-xs font-semibold ${
@@ -110,7 +166,7 @@ export function ListReport<T>({
             {rows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={columns.length}
+                  colSpan={activeCols.length}
                   className="px-4 py-8 text-center text-xs text-slate-400"
                 >
                   {emptyMessage}
@@ -127,7 +183,7 @@ export function ListReport<T>({
                       : "border-b border-slate-100"
                   }
                 >
-                  {columns.map((c) => (
+                  {activeCols.map((c) => (
                     <td
                       key={c.key}
                       className={`whitespace-nowrap px-4 py-2.5 text-xs ${

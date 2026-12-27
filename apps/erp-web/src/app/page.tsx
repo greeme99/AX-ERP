@@ -56,6 +56,12 @@ import {
   ShortcutCheatsheetModal,
   UdiLabelsPanel,
 } from "@/components/WaveQTPanels";
+import {
+  AlertCenterPanel,
+  BankReconcilePanel,
+  IcReconcileCashflowPanel,
+  PpvSimulatorPanel,
+} from "@/components/WaveUXPanels";
 
 interface Paged<T> {
   items: T[];
@@ -982,6 +988,7 @@ export default function ErpShellPage() {
             <>
               {(subKey === "overview" || subKey === "alerts") && (
                 <div>
+                  {subKey === "alerts" && <AlertCenterPanel token={token} companyCode={companyCode} />}
                   <div className="mb-2.5 flex items-center justify-between">
                     <h2 className="text-sm font-bold text-slate-900">주요 KPI</h2>
                     <span className="text-xs text-slate-400">기준: 현재</span>
@@ -1937,6 +1944,7 @@ export default function ErpShellPage() {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">집계 생산실적 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.resultCount ?? 0}건</div></div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">기말 재공품(WIP) 평가 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{wipRows.length}건</div></div>
               </div>
+              <PpvSimulatorPanel token={token} companyCode={companyCode} />
               <BepSegmentPlPanel token={token} companyCode={companyCode} periodKey={period} />
               <BomRollupPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport title="단가/수량 차이분석 (영림원 원가 엔진 · FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costVariances)} rowKey={(r) => r.id} emptyMessage={token ? "원가 실행 결과가 없습니다." : emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "pv", header: "단가차이", align: "right", render: (r) => Number(r.priceVariance).toLocaleString("ko-KR") }, { key: "uv", header: "수량차이", align: "right", render: (r) => Number(r.usageVariance).toLocaleString("ko-KR") }, { key: "tv", header: "총차이", align: "right", render: (r) => <span className="font-bold">{Number(r.totalVariance).toLocaleString("ko-KR")}</span> }]} />
@@ -1945,6 +1953,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "finance" && subKey === "arap" && (
             <div className="space-y-4">
+              <BankReconcilePanel token={token} companyCode={companyCode} />
               <VatSummaryPanel token={token} companyCode={companyCode} periodKey={period} />
               <ArApClearingPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport
@@ -2052,6 +2061,7 @@ export default function ErpShellPage() {
                   );
                 })}
               </div>
+              <IcReconcileCashflowPanel token={token} companyCode={companyCode} />
               <IcEliminationPanel token={token} periodKey={period} />
               <ListReport
                 title={`KRW 환산 연결 시산표 (FI-008 · 기준통화 ${consolidatedTb?.baseCurrency ?? "KRW"})`}
