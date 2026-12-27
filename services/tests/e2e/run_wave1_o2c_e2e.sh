@@ -26,6 +26,9 @@ docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e
   < "${SERVICES_DIR}/migrations/0002_procurement_mm.sql"
 docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e \
   < "${SERVICES_DIR}/migrations/0003_inventory_lot.sql"
+for f in "${SERVICES_DIR}"/migrations/000[4-9]_*.sql "${SERVICES_DIR}"/migrations/001[0-9]_*.sql; do
+  docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e < "${f}"
+done
 docker exec -i "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U erp_e2e -d axedp_e2e <<'SQL'
 INSERT INTO erp.inventory (id, warehouse_code, item_id, company_code, qty_on_hand)
 VALUES ('00000000-0000-4000-8000-000000000058', 'P58-SEED-WH',

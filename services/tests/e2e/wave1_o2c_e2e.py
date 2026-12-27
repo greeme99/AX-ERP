@@ -424,6 +424,7 @@ def main() -> int:
         "MES_SHIPMENT_RESERVATION_URL": mes_reservation_url,
         "MES_SHIPMENT_INSTRUCTION_MTLS_IDENTITY_FILE": mes_identity_file,
         "MES_SHIPMENT_INSTRUCTION_MTLS_CA_FILE": mes_ca_file,
+        "ERP_SHIPMENT_LOT_RESERVATION_LEASE_SECONDS": "300",
         "OUTBOX_POLL_MS": "200",
         "RUST_LOG": "ax_erp_api=warn,ax_erp_worker=warn",
     })
@@ -622,14 +623,14 @@ def main() -> int:
             CREATE TRIGGER e2e_fail_p64_reservation_outbox
               BEFORE INSERT ON erp.outbox FOR EACH ROW EXECUTE FUNCTION e2e_fail_p64_reservation_outbox();
         """)
-        code, _ = http_json("POST", reservation_path, {
+        code, body = http_json("POST", reservation_path, {
             "requestId": failed_request_id, "quantity": "1", "uom": "EA",
         }, auth_headers)
         psql_exec("DROP TRIGGER e2e_fail_p64_reservation_outbox ON erp.outbox; DROP FUNCTION e2e_fail_p64_reservation_outbox();")
         check("Reservation/outbox insert failure rolls both rows back", code == 500
               and psql_scalar(f"SELECT COUNT(*) FROM erp.shipment_line_lot_reservations WHERE request_id='{failed_request_id}'") == "0"
               and psql_scalar(f"SELECT COUNT(*) FROM erp.outbox WHERE type='com.ax.erp.shipment-lot-reservation.created.v1' AND payload->>'requestId'='{failed_request_id}'") == "0",
-              f"status={code}")
+              f"status={code} body={body}")
 
         reservation_request_id = str(uuid.uuid4())
         reserve_payload = {"requestId": reservation_request_id, "quantity": "10", "uom": "EA"}

@@ -48,6 +48,18 @@ fn shipment_instruction_envelope(row: &OutboxRow) -> serde_json::Value {
     } else {
         row.source.as_str()
     };
+    let mut data = row.payload.clone();
+    if let Some(lines) = data.get_mut("lines").and_then(Value::as_array_mut) {
+        for line in lines {
+            if let Some(obj) = line.as_object_mut() {
+                if !obj.contains_key("lineId") {
+                    if let Some(source_line_id) = obj.get("sourceLineId").cloned() {
+                        obj.insert("lineId".to_string(), source_line_id);
+                    }
+                }
+            }
+        }
+    }
     json!({
         "specversion": "1.0",
         "id": row.id,
@@ -55,7 +67,7 @@ fn shipment_instruction_envelope(row: &OutboxRow) -> serde_json::Value {
         "source": source,
         "time": row.time,
         "datacontenttype": "application/json",
-        "data": row.payload,
+        "data": data,
     })
 }
 
@@ -135,11 +147,19 @@ async fn persist_mes_shipment_links(pool: &sqlx::PgPool, row: &OutboxRow, ack: V
     }
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
     for line in lines {
-        let line_id = line.get("lineId").and_then(Value::as_str).ok_or("ERP line ID absent")?;
+        let line_id = line
+            .get("lineId")
+            .or_else(|| line.get("sourceLineId"))
+            .and_then(Value::as_str)
+            .ok_or("ERP line ID absent")?;
         let shipment_id = *by_line.get(line_id).ok_or("MES line link missing")?;
         let item_id = line.get("itemId").and_then(Value::as_str).ok_or("ERP item ID absent")?;
         let uom = line.get("uom").and_then(Value::as_str).ok_or("ERP UOM absent")?;
-        let quantity = line.get("quantity").and_then(Value::as_str).ok_or("ERP quantity absent")?;
+        let quantity = line
+            .get("quantity")
+            .or_else(|| line.get("instructedQty"))
+            .and_then(Value::as_str)
+            .ok_or("ERP quantity absent")?;
         let line_uuid = Uuid::parse_str(line_id).map_err(|e| e.to_string())?;
         let item_uuid = Uuid::parse_str(item_id).map_err(|e| e.to_string())?;
         let existing: Option<(String, Uuid, Uuid, Uuid, String, String, String, rust_decimal::Decimal)> = sqlx::query_as(
@@ -229,7 +249,7 @@ async fn main() {
         // durable inbox confirms receipt. It is never marked by the legacy WMS relay.
         if let Some(mes) = &mes_reservation_relay {
             let rows: Vec<OutboxRow> = match sqlx::query_as(
-                r#"SELECT id, type, source, time, payload
+                r#"SELECT id, type, source, time::timestamptz AS time, payload, attempts
                    FROM erp.outbox
                    WHERE type = $1 AND mes_published_at IS NULL AND archived_at IS NULL
                    ORDER BY created_at ASC
@@ -287,6 +307,7 @@ async fn main() {
                 "type": row.event_type,
                 "source": row.source,
                 "time": row.time,
+                "datacontenttype": "application/json",
                 "data": row.payload,
             });
 
@@ -367,7 +388,7 @@ async fn main() {
         // the event for MES; retries keep the same outbox row UUID and canonical envelope.
         if let Some(mes) = &mes_instruction_relay {
             let rows: Vec<OutboxRow> = match sqlx::query_as(
-                r#"SELECT id, type, source, time, payload
+                r#"SELECT id, type, source, time::timestamptz AS time, payload, attempts
                    FROM erp.outbox
                    WHERE (type = $1 OR type = $2) AND mes_published_at IS NULL AND archived_at IS NULL
                      AND payload ? 'customer'
