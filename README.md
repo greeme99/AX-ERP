@@ -61,6 +61,10 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Wave AL — 설비·금형 상각비 작업장 배부 · 가동률**: `POST /costing/equipment-allocate`
 - **Wave AM — `SmartGrid` 행 복제/초기화 · `ListReport` `#` 행 번호**: 일괄 편집·조회 UX 보강
 - **Wave AN — 거점별 세금코드 매핑 마스터 (`0033`)**: `GET/POST /finance/tax-codes`(`KR_VAT_10` 우선)
+- **Wave AO — 채번 규칙(`code_rules`) 정합성 자가진단**: `GET /system/code-rules-check`
+- **Wave AP — 공정별 수율(`Yield%`) · 스크랩 손실 집계**: `GET /production/yield-scrap`
+- **Wave AQ — 대시보드 30초 자동 새로고침 토글**: 상단 `AutoRefreshToggle` (ON/OFF)
+- **Wave AR — 외부 연계 Outbox 지연/DLQ 모니터**: `GET /system/outbox-health`
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템
