@@ -62,6 +62,11 @@ import {
   IcReconcileCashflowPanel,
   PpvSimulatorPanel,
 } from "@/components/WaveUXPanels";
+import {
+  BudgetControlPanel,
+  CreditLimitPanel,
+  CustomsHsPanel,
+} from "@/components/WaveYABPanels";
 
 interface Paged<T> {
   items: T[];
@@ -1307,10 +1312,22 @@ export default function ErpShellPage() {
                   await loadTab("sales");
                 }}
               />
+              <CreditLimitPanel token={token} companyCode={companyCode} />
               <ListReport
                 title="수주 목록 (SD-001 · 전채널 통합)"
                 filterText={filterText}
                 onFilterChange={setFilterText}
+                bulkActions={[
+                  {
+                    label: "선택 CSV",
+                    onClick: (sel) =>
+                      downloadCsv(
+                        "selected-sales-orders.csv",
+                        ["수주번호", "채널", "통화", "상태"],
+                        sel.map((r) => [r.orderNo, r.channel ?? "B2B_CRM", r.currency, r.status]),
+                      ),
+                  },
+                ]}
                 rows={byFilter(
                   channelFilter === "ALL"
                     ? salesOrders
@@ -1944,6 +1961,7 @@ export default function ErpShellPage() {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">집계 생산실적 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.resultCount ?? 0}건</div></div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">기말 재공품(WIP) 평가 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{wipRows.length}건</div></div>
               </div>
+              <BudgetControlPanel token={token} companyCode={companyCode} periodKey={period} />
               <PpvSimulatorPanel token={token} companyCode={companyCode} />
               <BepSegmentPlPanel token={token} companyCode={companyCode} periodKey={period} />
               <BomRollupPanel token={token} companyCode={companyCode} periodKey={period} />
@@ -2467,7 +2485,10 @@ export default function ErpShellPage() {
                 />
               </div>
             ) : subKey === "customs" ? (
-              <ListReport title="관세·원산지 (LE-003 · VX01L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders.filter((r) => (r.currency ?? "KRW") !== "KRW" || r.poType === "IMPORT"))} rowKey={(r) => r.id} emptyMessage={token ? "해외/수입 발주 건이 없습니다." : emptyText} columns={[{ key: "no", header: "PO번호", render: (r) => r.poNo }, { key: "c", header: "통화", render: (r) => r.currency }, { key: "st", header: "상태", render: (r) => r.status }]} />
+              <div className="space-y-4">
+                <CustomsHsPanel token={token} companyCode={companyCode} />
+                <ListReport title="관세·원산지 (LE-003 · VX01L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders.filter((r) => (r.currency ?? "KRW") !== "KRW" || r.poType === "IMPORT"))} rowKey={(r) => r.id} emptyMessage={token ? "해외/수입 발주 건이 없습니다." : emptyText} columns={[{ key: "no", header: "PO번호", render: (r) => r.poNo }, { key: "c", header: "통화", render: (r) => r.currency }, { key: "st", header: "상태", render: (r) => r.status }]} />
+              </div>
             ) : (
               <ListReport title={`${activeSub?.label ?? "운송·선적"} (${activeSub?.code ?? ""})`} filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesOrders)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "수주번호", render: (r) => r.orderNo }, { key: "ch", header: "채널", render: (r) => r.channel ?? "B2B_CRM" }, { key: "st", header: "상태", render: (r) => r.status }, { key: "cur", header: "통화", render: (r) => r.currency }]} />
             )

@@ -11,6 +11,11 @@ export interface ColumnDef<T> {
   render: (row: T) => React.ReactNode;
 }
 
+export interface BulkAction<T> {
+  label: string;
+  onClick: (selected: T[]) => void;
+}
+
 interface ListReportProps<T> {
   title: string;
   filterText: string;
@@ -21,6 +26,7 @@ interface ListReportProps<T> {
   onSelectRow?: (row: T) => void;
   onExportCsv?: () => void;
   primaryAction?: React.ReactNode;
+  bulkActions?: BulkAction<T>[];
   emptyMessage?: string;
 }
 
@@ -34,11 +40,16 @@ export function ListReport<T>({
   onSelectRow,
   onExportCsv,
   primaryAction,
+  bulkActions,
   emptyMessage = "조회된 데이터가 없습니다.",
 }: ListReportProps<T>) {
   const storageKey = `ax_erp_cols_${title}`;
   const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const [colMenuOpen, setColMenuOpen] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const hasBulk = Boolean(bulkActions && bulkActions.length > 0);
+  const selectedRows = hasBulk ? rows.filter((r) => selectedKeys.has(rowKey(r))) : [];
+  const allChecked = hasBulk && rows.length > 0 && selectedRows.length === rows.length;
 
   useEffect(() => {
     try {
@@ -147,9 +158,41 @@ export function ListReport<T>({
         </div>
       </div>
       <div className="overflow-x-auto">
+        {hasBulk && selectedRows.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200 bg-blue-50 px-4 py-2 text-xs">
+            <span className="font-semibold text-blue-900">{selectedRows.length}건 선택됨</span>
+            <div className="flex gap-1.5">
+              {bulkActions!.map((ba) => (
+                <button
+                  key={ba.label}
+                  type="button"
+                  onClick={() => {
+                    ba.onClick(selectedRows);
+                    setSelectedKeys(new Set());
+                  }}
+                  className="rounded bg-tabactive px-2.5 py-1 text-[11px] font-semibold text-white"
+                >
+                  {ba.label}
+                </button>
+              ))}
+              <button type="button" onClick={() => setSelectedKeys(new Set())} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-600">해제</button>
+            </div>
+          </div>
+        )}
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50 text-slate-600">
+              {hasBulk && (
+                <th className="w-9 border-b border-slate-200 px-3 py-2.5 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allChecked}
+                    onChange={() =>
+                      setSelectedKeys(allChecked ? new Set() : new Set(rows.map((r) => rowKey(r))))
+                    }
+                  />
+                </th>
+              )}
               {activeCols.map((c) => (
                 <th
                   key={c.key}
@@ -166,16 +209,18 @@ export function ListReport<T>({
             {rows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={activeCols.length}
+                  colSpan={activeCols.length + (hasBulk ? 1 : 0)}
                   className="px-4 py-8 text-center text-xs text-slate-400"
                 >
                   {emptyMessage}
                 </td>
               </tr>
             ) : (
-              rows.map((row) => (
+              rows.map((row) => {
+                const rk = rowKey(row);
+                return (
                 <tr
-                  key={rowKey(row)}
+                  key={rk}
                   onClick={() => onSelectRow?.(row)}
                   className={
                     onSelectRow
@@ -183,6 +228,22 @@ export function ListReport<T>({
                       : "border-b border-slate-100"
                   }
                 >
+                  {hasBulk && (
+                    <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={selectedKeys.has(rk)}
+                        onChange={() =>
+                          setSelectedKeys((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(rk)) next.delete(rk);
+                            else next.add(rk);
+                            return next;
+                          })
+                        }
+                      />
+                    </td>
+                  )}
                   {activeCols.map((c) => (
                     <td
                       key={c.key}
@@ -194,7 +255,8 @@ export function ListReport<T>({
                     </td>
                   ))}
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
