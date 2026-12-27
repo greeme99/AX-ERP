@@ -54,6 +54,12 @@ WEB_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${WEB_URL:-http://127.0.0.1:
 KEYCLOAK_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/realms/ax-enterprise/.well-known/openid-configuration 2>/dev/null || echo 000)"
 API_COUNT="$(pgrep -fc '/ax-erp-api$' || echo 0)"
 WORKER_COUNT="$(pgrep -fc '/ax-erp-worker$' || echo 0)"
+PG_STATUS="$(docker inspect -f '{{.State.Status}}' "${PG_CONTAINER}" 2>/dev/null || echo missing)"
+LATEST_BACKUP="$(ls -1t "${REPO_DIR}/backups"/axedp_erp_*.sql.gz 2>/dev/null | head -n 1 || true)"
+LATEST_BACKUP_BYTES=0
+if [[ -n "${LATEST_BACKUP}" && -f "${LATEST_BACKUP}" ]]; then
+  LATEST_BACKUP_BYTES="$(wc -c < "${LATEST_BACKUP}")"
+fi
 DISK_PCT="$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')"
 GIT_HEAD="$(git -C "${REPO_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 DURATION_SEC="$(( $(date +%s) - START_EPOCH ))"
@@ -63,6 +69,8 @@ cat > "${REPORT}" <<EOF
   "timestamp": "$(date -Iseconds)",
   "duration_sec": ${DURATION_SEC},
   "git_head": "${GIT_HEAD}",
+  "pg_status": "${PG_STATUS}",
+  "latest_backup_bytes": ${LATEST_BACKUP_BYTES},
   "api_health_code": ${API_HEALTH_CODE},
   "auth_401_code": ${AUTH_401_CODE},
   "web_code": ${WEB_CODE},
@@ -85,5 +93,10 @@ echo "REPORT SAVED: ${REPORT}"
 DLQ_WARN_MAX="${DLQ_WARN_MAX:-5}"
 if [[ "${DLQ_COUNT}" -gt "${DLQ_WARN_MAX}" ]]; then
   echo "WARN: outbox dlq_count=${DLQ_COUNT} exceeds DLQ_WARN_MAX=${DLQ_WARN_MAX}" >&2
+  if [[ -n "${OPS_WEBHOOK_URL:-}" ]]; then
+    curl -fsS -m 5 -X POST -H "Content-Type: application/json" \
+      -d "{\"text\":\"AX-ERP WARNING: outbox dlq_count=${DLQ_COUNT} exceeds DLQ_WARN_MAX=${DLQ_WARN_MAX} (host=$(hostname))\"}" \
+      "${OPS_WEBHOOK_URL}" >/dev/null 2>&1 || true
+  fi
 fi
 echo "=== DAILY OPS ALL: OK ==="

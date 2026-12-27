@@ -88,6 +88,7 @@ export function IntegrityCheckPanel({
 
   async function resolveSelected() {
     if (!token || !selectedRow?.id) return;
+    if (!window.confirm("선택한 정합성 점검 이슈를 조치 완료 처리하시겠습니까?")) return;
     setMsg("");
     try {
       await erpFetch(
