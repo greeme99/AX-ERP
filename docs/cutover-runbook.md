@@ -23,6 +23,7 @@
 ## 2. 운영 스크립트 (Ops Wave 1~40 · `ops_daily_all.sh` 리포트에 `pg_status`·`latest_backup_file`·`latest_backup_bytes`·`duration_sec`·`api_health_code`·`auth_401_code`·`web_code`·`keycloak_code`·`api_count`·`worker_count`·`outbox_pending_count`·`dlq_count`·`tax_codes_count`·`pending_cr_count`·`pending_reopen_count`·`kpi_snapshots_count` 포함)
 
 - 선택 환경변수: `OPS_WEBHOOK_URL`(실패/DLQ 경고 JSON 알림 POST), `DLQ_WARN_MAX`(기본 `5`), `DISK_WARN_MAX`(기본 `80`%), `KEEP_LOGS`(기본 `14`), `KEEP_BACKUPS`(기본 `7`)
+- 추가 CLI 도구: `./scripts/ops_summary.sh [COUNT=1]`(최근 리포트 1줄 요약/추이 조회), `./scripts/ops_notify_test.sh [--dry-run]`(웹훅 연동 사전 테스트)
 - `scripts/ops_check.sh` — `:4020`/`:5184`/`ax-postgres`/Keycloak `:8081`/디스크 헬스, `ax-erp-api`/`ax-erp-worker` 프로세스, `erp` 스키마 핵심 건수 확인
 - `scripts/ops_sso_check.sh` — Keycloak discovery, `ax-platform-web` redirect/CORS/보안 설정, PKCE `/auth` 점검
 - `scripts/ops_backup.sh` — `erp` 스키마 gzip 백업 (`backups/axedp_erp_*.sql.gz`, 최신 7개 보관)

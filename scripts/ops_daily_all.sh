@@ -122,3 +122,4 @@ if [[ "${DISK_PCT}" -ge "${DISK_WARN_MAX}" ]]; then
   fi
 fi
 echo "=== DAILY OPS ALL: OK ==="
+"${SCRIPT_DIR}/ops_summary.sh" 1 || true
