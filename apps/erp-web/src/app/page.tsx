@@ -130,6 +130,11 @@ import {
   VatCompliancePanel,
 } from "@/components/Batch6GapPanels";
 import {
+  FifoControlPanel,
+  GlControlSummaryPanel,
+  SmartGridShortcutBar,
+} from "@/components/Batch7GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -2112,6 +2117,7 @@ export default function ErpShellPage() {
           {/* 6. 재무·원가 */}
           {!selectedObj && tab === "finance" && subKey === "tb" && (
             <div className="space-y-4">
+              <GlControlSummaryPanel token={token} companyCode={companyCode} />
               <SmartGrid
                 title="전표 다중라인 입력 (FI-001 · 더존형 SmartGrid)"
                 hint="Enter/Tab/방향키 이동 · Excel 복사(Ctrl+C) 후 붙여넣기(Ctrl+V) 지원"
@@ -2400,21 +2406,26 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "journals" && (
-            <ListReport
-              title="회계전표 출력 (FI-009 · FB03)"
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(trialBalance)}
-              rowKey={(r) => r.accountCode}
-              emptyMessage={emptyText}
-              onExportCsv={() => downloadCsv("journal-summary.csv", ["계정코드", "계정명", "유형", "잔액"], trialBalance.map((r) => [r.accountCode, r.accountName, r.accountType, r.balance]))}
-              columns={[
-                { key: "c", header: "계정코드", render: (r) => r.accountCode },
-                { key: "n", header: "계정명", render: (r) => r.accountName },
-                { key: "t", header: "유형", render: (r) => r.accountType },
-                { key: "b", header: "잔액", align: "right", render: (r) => Number(r.balance || 0).toLocaleString("ko-KR") },
-              ]}
-            />
+            <div className="space-y-4">
+              <SmartGridShortcutBar
+                onExportCsv={() => downloadCsv("journal-summary.csv", ["계정코드", "계정명", "유형", "잔액"], trialBalance.map((r) => [r.accountCode, r.accountName, r.accountType, r.balance]))}
+              />
+              <ListReport
+                title="회계전표 출력 (FI-009 · FB03)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(trialBalance)}
+                rowKey={(r) => r.accountCode}
+                emptyMessage={emptyText}
+                onExportCsv={() => downloadCsv("journal-summary.csv", ["계정코드", "계정명", "유형", "잔액"], trialBalance.map((r) => [r.accountCode, r.accountName, r.accountType, r.balance]))}
+                columns={[
+                  { key: "c", header: "계정코드", render: (r) => r.accountCode },
+                  { key: "n", header: "계정명", render: (r) => r.accountName },
+                  { key: "t", header: "유형", render: (r) => r.accountType },
+                  { key: "b", header: "잔액", align: "right", render: (r) => Number(r.balance || 0).toLocaleString("ko-KR") },
+                ]}
+              />
+            </div>
           )}
 
           {/* 7. 시스템 */}
@@ -2709,6 +2720,7 @@ export default function ErpShellPage() {
           {!selectedObj && tab === "logistics" && (
             subKey === "hubstock" ? (
               <div className="space-y-4">
+                <FifoControlPanel token={token} />
                 <ReservationMesConsole token={token} companyCode={companyCode} />
                 <ListReport title="판매거점 재고 (LE-001 · MMBEH)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고/거점", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
               </div>
