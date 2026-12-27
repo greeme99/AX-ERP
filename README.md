@@ -8,7 +8,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 | 영역 | 경로 | 설명 |
 |---|---|---|
-| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0024` 마이그레이션, 69 tables) |
+| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0026` 마이그레이션, 72 tables) |
 | **Next.js 15 통합 웹 UI** | `apps/erp-web` | 9대 영역 전체 메뉴, 전채널 수주, `SmartGrid`, `TabbedObjectPage`, `사용자 가이드`, PKCE SSO + `refresh_token` 자동 갱신 (`:5184`) |
 | **Outbox Relay Worker** | `services/crates/ax-erp-worker` | CloudEvents `1.0` 멀티 라우팅(`WMS`/`EIS`/`CRM`/`Archive`), 재시도 및 DLQ |
 | **공통 / 도메인 / 동기화** | `services/crates/{erp-core,erp-domain,erp-master-sync}` | Keycloak RS256 JWKS(`aud=ax-erp-api`, `sub`), 동적 채번(`{SEQ:N}`), MDM/WMS/CRM 멱등 동기화 |
@@ -17,7 +17,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 ## 구현 완료 범위
 
-### 1. 코어 도메인 & 마이그레이션 (`0001`~`0024`)
+### 1. 코어 도메인 & 마이그레이션 (`0001`~`0026`)
 - **Wave 1 O2C & 전채널 수주 (`0012`)**: 고객·수주(`B2B_CRM`, `B2B_PRM`, `B2C`, `ONLINE`, `D2C`)·출하지시·WMS 출고소비(멱등)·송장/AR/매출인식
 - **Phase 2 코어 (`0002`~`0011`)**: Procurement(MM), Inventory/LOT·Serial(FIFO), Production/MRP(MES 대사), Quality(QMS/SPC `Cp·Cpk`/CAPA), FI/CO(복식부기/시산표/AR·AP/`KR_VAT_10`), Engineering(BOM/ECO), SCM(예측/MAPE/S&OP), `MFDS` 우선 UDI/Genealogy, 환율·가격정책·원가 실행
 - **Wave A — SAP 데이터 정합성 (`0013`)**: `erp.audit_logs`(`before/after JSON`), `erp.fiscal_period_closes` 유니크 잠금, `ensure_period_open()`(`HTTP 409`), `SY-007` 감사로그 / `FI-007` 월말마감 UI
@@ -37,6 +37,10 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Wave N — BOM 다단계 원가 Roll-up · 월별 수불 원장**: `POST /costing/bom-rollup`(재귀 전개·순환 방어·`apply` 반영), `GET /inventory/monthly-ledger`(기초+입고−출고=기말)
 - **Wave O — 출하 LOT 예약/MES 콘솔 UI & 그리드 CSV**: `LE-001` 정합성 대사 콘솔(`ReservationMesConsole`) + `SmartGrid.tsx` 원클릭 CSV 내보내기
 - **Wave P — 내부거래 제거분개 · 국내 부가세 집계표 (`0024`)**: `GET/POST /finance/ic-elimination`(`ic_eliminations`, 중복 방지 `409`), `GET /finance/vat-return`(`KR_VAT_10` 매출·매입·납부예상)
+- **Wave Q — 고정자산 마스터 · 정액법 감가상각 (`0025`)**: `GET/POST /hr/assets`(`fixed_assets`), `POST /finance/depreciation-run`(`dryRun` 분개 미리보기, 중복 기간 `409`)
+- **Wave R — 손익분기점(BEP) · 부문별 손익계산서**: `POST /finance/bep-analysis`(공헌이익률·BEP·MOS), `GET /finance/segment-pl`(매출−변동비−상각비)
+- **Wave S — 경영 KPI 드릴다운 · 단축키 치트시트(`?`)**: 대시보드 KPI 카드 클릭 → 메뉴 자동 이동, 전역 `?` 단축키 도움말 모달
+- **Wave T — MFDS UDI 라벨 발행 이력 · 감사패키지 Export (`0026`)**: `GET/POST /quality/udi-labels`(`MFDS` 기본, `FDA`/`EU_MDR` 확장), `GET /system/audit-bundle`(단일 JSON 다운로드)
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템

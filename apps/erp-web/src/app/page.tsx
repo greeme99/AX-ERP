@@ -49,6 +49,13 @@ import {
   ReservationMesConsole,
   VatSummaryPanel,
 } from "@/components/WaveMPPanels";
+import {
+  AuditBundleButton,
+  BepSegmentPlPanel,
+  FixedAssetsPanel,
+  ShortcutCheatsheetModal,
+  UdiLabelsPanel,
+} from "@/components/WaveQTPanels";
 
 interface Paged<T> {
   items: T[];
@@ -1041,9 +1048,27 @@ export default function ErpShellPage() {
                           ? "bg-amber-50 text-amber-700 border-amber-200"
                           : "bg-emerald-50 text-emerald-700 border-emerald-200";
                       return (
-                        <div
+                        <button
                           key={k.label}
-                          className={`rounded-xl border border-slate-200 border-b-[3px] ${borderB} bg-white p-4 shadow-sm`}
+                          type="button"
+                          onClick={() => {
+                            const target: Record<string, [DomainTab, string]> = {
+                              "미결 수주": ["sales", "orders"],
+                              "미결 발주": ["procurement", "orders"],
+                              "승인 대기": ["dashboard", "approvals"],
+                              "등록 품목수": ["system", "master"],
+                              "매출채권 (AR)": ["finance", "arap"],
+                              "매입채무 (AP)": ["finance", "arap"],
+                              "LOT 정합성 불일치": ["logistics", "hubstock"],
+                            };
+                            const hit = target[k.label];
+                            if (hit) {
+                              setTab(hit[0]);
+                              setSubKey(hit[1]);
+                              setSelectedObj(null);
+                            }
+                          }}
+                          className={`rounded-xl border border-slate-200 border-b-[3px] ${borderB} bg-white p-4 text-left shadow-sm transition hover:border-tabactive hover:shadow`}
                         >
                           <div className="flex items-center justify-between text-xs text-slate-500">
                             <span>{k.label}</span>
@@ -1059,7 +1084,7 @@ export default function ErpShellPage() {
                               {k.status}
                             </span>
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -1811,7 +1836,10 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "quality" && subKey === "udi" && (
-            <ListReport title="UDI 메타 (QM-003 · MFDS)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(udis)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "a", header: "규제기관", render: (r) => r.authority }, { key: "d", header: "UDI-DI", render: (r) => r.udiDi }, { key: "s", header: "시리얼", render: (r) => r.serialNo ?? "-" }]} />
+            <div className="space-y-4">
+              <UdiLabelsPanel token={token} companyCode={companyCode} />
+              <ListReport title="UDI 메타 (QM-003 · MFDS)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(udis)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "a", header: "규제기관", render: (r) => r.authority }, { key: "d", header: "UDI-DI", render: (r) => r.udiDi }, { key: "s", header: "시리얼", render: (r) => r.serialNo ?? "-" }]} />
+            </div>
           )}
 
           {/* 6. 재무·원가 */}
@@ -1909,6 +1937,7 @@ export default function ErpShellPage() {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">집계 생산실적 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.resultCount ?? 0}건</div></div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">기말 재공품(WIP) 평가 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{wipRows.length}건</div></div>
               </div>
+              <BepSegmentPlPanel token={token} companyCode={companyCode} periodKey={period} />
               <BomRollupPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport title="단가/수량 차이분석 (영림원 원가 엔진 · FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costVariances)} rowKey={(r) => r.id} emptyMessage={token ? "원가 실행 결과가 없습니다." : emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "pv", header: "단가차이", align: "right", render: (r) => Number(r.priceVariance).toLocaleString("ko-KR") }, { key: "uv", header: "수량차이", align: "right", render: (r) => Number(r.usageVariance).toLocaleString("ko-KR") }, { key: "tv", header: "총차이", align: "right", render: (r) => <span className="font-bold">{Number(r.totalVariance).toLocaleString("ko-KR")}</span> }]} />
               <ListReport title="원가 실행 이력 (FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costRuns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "t", header: "유형", render: (r) => r.costType }, { key: "a", header: "합계", align: "right", render: (r) => Number(r.totalCost).toLocaleString("ko-KR") }]} />
@@ -2435,23 +2464,26 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "system" && ["roles", "codes", "audit"].includes(subKey) && (
             subKey === "audit" ? (
-              <ListReport
-                title="감사로그 (SY-007 · before/after 추적)"
-                filterText={filterText}
-                onFilterChange={setFilterText}
-                rows={byFilter(auditLogs)}
-                rowKey={(r) => r.id}
-                onSelectRow={(r) => setSelectedObj({ title: `${r.tableName} · ${r.action}`, docStatus: r.action, data: r })}
-                emptyMessage={token ? "기록된 감사로그가 없습니다." : emptyText}
-                onExportCsv={() => downloadCsv("audit-logs.csv", ["테이블", "액션", "대상키", "실행자", "시각"], auditLogs.map((r) => [r.tableName, r.action, r.pkValue, r.actorSub ?? "", r.createdAt]))}
-                columns={[
-                  { key: "t", header: "테이블", render: (r) => r.tableName },
-                  { key: "a", header: "액션", render: (r) => r.action },
-                  { key: "k", header: "대상키", render: (r) => r.pkValue },
-                  { key: "u", header: "실행자", render: (r) => r.actorSub ?? "-" },
-                  { key: "at", header: "시각", render: (r) => r.createdAt },
-                ]}
-              />
+              <div className="space-y-3">
+                <AuditBundleButton token={token} companyCode={companyCode} periodKey={period} />
+                <ListReport
+                  title="감사로그 (SY-007 · before/after 추적)"
+                  filterText={filterText}
+                  onFilterChange={setFilterText}
+                  rows={byFilter(auditLogs)}
+                  rowKey={(r) => r.id}
+                  onSelectRow={(r) => setSelectedObj({ title: `${r.tableName} · ${r.action}`, docStatus: r.action, data: r })}
+                  emptyMessage={token ? "기록된 감사로그가 없습니다." : emptyText}
+                  onExportCsv={() => downloadCsv("audit-logs.csv", ["테이블", "액션", "대상키", "실행자", "시각"], auditLogs.map((r) => [r.tableName, r.action, r.pkValue, r.actorSub ?? "", r.createdAt]))}
+                  columns={[
+                    { key: "t", header: "테이블", render: (r) => r.tableName },
+                    { key: "a", header: "액션", render: (r) => r.action },
+                    { key: "k", header: "대상키", render: (r) => r.pkValue },
+                    { key: "u", header: "실행자", render: (r) => r.actorSub ?? "-" },
+                    { key: "at", header: "시각", render: (r) => r.createdAt },
+                  ]}
+                />
+              </div>
             ) : subKey === "roles" ? (
               <ListReport
                 title="역할별 메뉴/권한 매트릭스 (SY-005 · Wave H RBAC)"
@@ -2648,6 +2680,7 @@ export default function ErpShellPage() {
               />
             ) : (
               <div className="space-y-4">
+                <FixedAssetsPanel token={token} companyCode={companyCode} periodKey={period} />
                 {profile && (
                   <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700 shadow-sm">
                     현재 SSO 로그인 계정 — <strong>{profile.name}</strong> (역할: <strong>{profile.role}</strong> · 법인: <strong>{companyCode}</strong> · 사업장: <strong>{plantCode}</strong>)
@@ -2850,6 +2883,7 @@ export default function ErpShellPage() {
           </div>
         </div>
       )}
+      <ShortcutCheatsheetModal />
     </div>
   );
 }
