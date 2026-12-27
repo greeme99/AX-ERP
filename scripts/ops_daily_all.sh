@@ -102,5 +102,10 @@ fi
 DISK_WARN_MAX="${DISK_WARN_MAX:-80}"
 if [[ "${DISK_PCT}" -ge "${DISK_WARN_MAX}" ]]; then
   echo "WARN: disk usage=${DISK_PCT}% exceeds DISK_WARN_MAX=${DISK_WARN_MAX}%" >&2
+  if [[ -n "${OPS_WEBHOOK_URL:-}" ]]; then
+    curl -fsS -m 5 -X POST -H "Content-Type: application/json" \
+      -d "{\"text\":\"AX-ERP WARNING: disk usage=${DISK_PCT}% exceeds DISK_WARN_MAX=${DISK_WARN_MAX}% (host=$(hostname))\"}" \
+      "${OPS_WEBHOOK_URL}" >/dev/null 2>&1 || true
+  fi
 fi
 echo "=== DAILY OPS ALL: OK ==="

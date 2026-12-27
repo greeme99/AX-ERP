@@ -162,6 +162,7 @@ export function AuditLogSearchPanel({
               <tr
                 key={r.id}
                 onClick={() => void openDetail(r.id)}
+                title="클릭하여 변경 전/후 JSON 상세 보기"
                 className="cursor-pointer border-b border-slate-100 hover:bg-blue-50/50"
               >
                 <td className="py-1 pr-2 text-[11px] text-slate-500">

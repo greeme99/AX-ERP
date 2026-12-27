@@ -332,6 +332,7 @@ export function ScrapAlertPanel({
 
   async function saveRule() {
     if (!token) return;
+    if (!window.confirm(`${companyCode} · ${plantCode} 스크랩율 임계치를 ${maxPct}%로 저장하시겠습니까?`)) return;
     setMsg("");
     try {
       await erpFetch(
