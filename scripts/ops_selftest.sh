@@ -11,6 +11,7 @@ SCRIPTS=(
   "ops_cleanup.sh"
   "ops_daily_all.sh"
   "ops_selftest.sh"
+  "ops_summary.sh"
 )
 
 echo "=== AX-ERP OPS SELFTEST START ($(date -Iseconds)) ==="
