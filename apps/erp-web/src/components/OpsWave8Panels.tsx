@@ -51,6 +51,7 @@ export function KpiComparePanel({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            disabled={rows.length === 0}
             onClick={() =>
               downloadCsv(
                 `kpi-compare-${periodKey}.csv`,
@@ -65,7 +66,7 @@ export function KpiComparePanel({
                 ]),
               )
             }
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
           >
             CSV
           </button>

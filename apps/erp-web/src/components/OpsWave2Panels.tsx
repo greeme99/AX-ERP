@@ -124,6 +124,7 @@ export function IntegrityCheckPanel({
           </button>
           <button
             type="button"
+            disabled={rows.length === 0}
             onClick={() =>
               downloadCsv(
                 `integrity-checks-${companyCode}${onlyUnresolved ? "-unresolved" : ""}.csv`,
@@ -139,7 +140,7 @@ export function IntegrityCheckPanel({
                 ]),
               )
             }
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
           >
             CSV
           </button>
@@ -312,6 +313,7 @@ export function CompanyHealthPanel({ token }: { token: string | null }) {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            disabled={rows.length === 0}
             onClick={() =>
               downloadCsv(
                 "company-health.csv",
@@ -327,7 +329,7 @@ export function CompanyHealthPanel({ token }: { token: string | null }) {
                 ]),
               )
             }
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
           >
             CSV
           </button>
@@ -491,6 +493,7 @@ export function CostAnomalyPanel({
           </label>
           <button
             type="button"
+            disabled={rows.length === 0}
             onClick={() =>
               downloadCsv(
                 `cost-anomalies-${companyCode}-${periodKey || "ALL"}.csv`,
@@ -507,7 +510,7 @@ export function CostAnomalyPanel({
                 ]),
               )
             }
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
           >
             CSV
           </button>

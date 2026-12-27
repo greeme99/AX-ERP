@@ -210,6 +210,7 @@ export function PeriodReopenPanel({
           </select>
           <button
             type="button"
+            disabled={filteredRows.length === 0}
             onClick={() =>
               downloadCsv(
                 `period-reopen-${companyCode}-${statusFilter}.csv`,
@@ -225,7 +226,7 @@ export function PeriodReopenPanel({
                 ]),
               )
             }
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
           >
             CSV
           </button>
@@ -395,6 +396,7 @@ export function ScrapAlertPanel({
           </button>
           <button
             type="button"
+            disabled={visibleRows.length === 0}
             onClick={() =>
               downloadCsv(
                 `scrap-alerts-${companyCode}-${plantCode}-ge${maxPct}.csv`,
@@ -409,9 +411,16 @@ export function ScrapAlertPanel({
                 ]),
               )
             }
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
           >
             CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            새로고침
           </button>
         </div>
       </div>
