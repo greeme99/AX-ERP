@@ -376,6 +376,18 @@ export function CostAnomalyPanel({
     }
   }
 
+  async function unackOne(id: string) {
+    if (!token) return;
+    setMsg("");
+    try {
+      await erpFetch(`/api/v1/finance/cost-anomalies/${id}/ack`, { method: "DELETE" }, token);
+      setMsg("이상 징후 ACK 해제 완료");
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -460,7 +472,7 @@ export function CostAnomalyPanel({
                 <td className="py-1.5 pr-2 text-right font-semibold text-rose-600">{r.variancePct}%</td>
                 <td className="py-1.5 text-right">
                   {r.ackedAt ? (
-                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">ACK</span>
+                    <button type="button" onClick={() => void unackOne(r.id)} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100">ACK 해제</button>
                   ) : (
                     <button type="button" onClick={() => void ackOne(r.id)} className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-white">ACK</button>
                   )}

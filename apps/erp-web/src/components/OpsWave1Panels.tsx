@@ -9,6 +9,7 @@ const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("ko-KR");
 export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
   const [rows, setRows] = useState<any[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
+  const [detail, setDetail] = useState<any>(null);
   const [msg, setMsg] = useState("");
   const load = useCallback(async () => {
     if (!token) return;
@@ -65,6 +66,16 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
     }
   }
 
+  async function openDetail(id: string) {
+    if (!token) return;
+    try {
+      const res = await erpFetch<any>(`/api/v1/system/outbox-dlq/${id}`, {}, token);
+      setDetail(res);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function bulkDiscard() {
     if (!token || selected.length === 0) return;
     if (!window.confirm(`선택한 DLQ 이벤트 ${selected.length}건을 영구 폐기하시겠습니까?`)) return;
@@ -104,6 +115,7 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
               <span><b className="font-mono text-[11px]">{String(r.id).slice(0, 8)}</b> · {r.type} (시도 {r.attempts}회)</span>
             </label>
             <div className="flex gap-1.5">
+              <button type="button" onClick={() => void openDetail(r.id)} className="rounded bg-slate-700 px-2 py-0.5 text-[10px] text-white">상세</button>
               <button type="button" onClick={() => void retryOne(r.id)} className="rounded bg-amber-600 px-2 py-0.5 text-[10px] text-white">재발행</button>
               <button type="button" onClick={() => void discardOne(r.id)} className="rounded bg-rose-600 px-2 py-0.5 text-[10px] text-white">폐기</button>
             </div>
@@ -111,6 +123,26 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
         ))}
         {rows.length === 0 && <div className="text-[11px] text-slate-400">보류 중인 DLQ 이벤트가 없습니다.</div>}
       </div>
+      {detail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setDetail(null)}>
+          <div className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-slate-900">
+                DLQ 이벤트 상세 · {detail.type}
+              </h4>
+              <button type="button" onClick={() => setDetail(null)} className="rounded bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200">
+                닫기
+              </button>
+            </div>
+            <div className="mb-2 text-[11px] text-slate-500">
+              ID: <span className="font-mono">{detail.id}</span> · Source: {detail.source} · 시도 {detail.attempts}회
+            </div>
+            <pre className="max-h-80 overflow-auto rounded-lg bg-slate-900 p-3 text-[11px] text-emerald-200">
+              {JSON.stringify(detail.payload ?? null, null, 2)}
+            </pre>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

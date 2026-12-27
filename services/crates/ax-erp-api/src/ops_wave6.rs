@@ -17,7 +17,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/system/outbox-dlq/bulk-retry", post(bulk_retry_dlq))
         .route("/system/outbox-dlq/bulk-discard", post(bulk_discard_dlq))
-        .route("/finance/cost-anomalies/:id/ack", post(ack_cost_anomaly))
+        .route(
+            "/finance/cost-anomalies/:id/ack",
+            post(ack_cost_anomaly).delete(unack_cost_anomaly),
+        )
 }
 
 #[derive(Debug, Deserialize)]
@@ -153,4 +156,32 @@ async fn ack_cost_anomaly(
         "ackedBy": actor_sub,
         "ackedAt": acked_at,
     })))
+}
+
+async fn unack_cost_anomaly(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    actor: Option<Extension<Actor>>,
+) -> Result<Json<Value>, AppError> {
+    let res = sqlx::query("DELETE FROM erp.cost_anomaly_acks WHERE variance_id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::not_found("ACK 이력을 찾을 수 없습니다"));
+    }
+    let actor_sub = actor.as_ref().map(|Extension(a)| a.actor_id.as_str());
+    write_audit_log(
+        &state.pool,
+        "AX",
+        "P01",
+        "cost_anomaly_acks",
+        &id.to_string(),
+        "COST_ANOMALY_UNACK",
+        None,
+        None,
+        actor_sub,
+    )
+    .await;
+    Ok(Json(json!({ "varianceId": id, "status": "UNACKED" })))
 }

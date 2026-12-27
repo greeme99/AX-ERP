@@ -3,7 +3,7 @@
 use axum::{
     extract::{Extension, Path, Query, State},
     http::StatusCode,
-    routing::{delete, get, post},
+    routing::{get, post},
     Json, Router,
 };
 use chrono::{DateTime, Utc};
@@ -19,7 +19,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/system/outbox-dlq", get(list_dlq))
         .route("/system/outbox-dlq/:id/retry", post(retry_single_dlq))
-        .route("/system/outbox-dlq/:id", delete(discard_single_dlq))
+        .route(
+            "/system/outbox-dlq/:id",
+            get(get_dlq_detail).delete(discard_single_dlq),
+        )
         .route("/finance/kpi-snapshots", get(list_kpi_snapshots).post(capture_kpi_snapshot))
 }
 
@@ -42,6 +45,35 @@ async fn list_dlq(State(state): State<AppState>) -> Result<Json<Value>, AppError
             "id": r.0, "type": r.1, "source": r.2, "attempts": r.3, "archivedAt": r.4,
         }))
         .collect::<Vec<_>>())))
+}
+
+async fn get_dlq_detail(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, AppError> {
+    let row: Option<(Uuid, String, String, DateTime<Utc>, Value, i32, Option<DateTime<Utc>>)> =
+        sqlx::query_as(
+            r#"
+            SELECT id, type, source, time, payload, attempts, archived_at
+            FROM erp.outbox
+            WHERE id = $1 AND archived_at IS NOT NULL
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?;
+    let Some(r) = row else {
+        return Err(AppError::not_found("DLQ 이벤트를 찾을 수 없습니다"));
+    };
+    Ok(Json(json!({
+        "id": r.0,
+        "type": r.1,
+        "source": r.2,
+        "time": r.3,
+        "payload": r.4,
+        "attempts": r.5,
+        "archivedAt": r.6,
+    })))
 }
 
 async fn retry_single_dlq(
