@@ -145,6 +145,11 @@ import {
   UdiRegulatorySummaryPanel,
 } from "@/components/Batch9GapPanels";
 import {
+  CustomsSummaryPanel,
+  NcrDefectPpmPanel,
+  VendorGradeMatrixPanel,
+} from "@/components/Batch10GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1990,6 +1995,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "procurement" && subKey === "eval" && (
             <div className="space-y-4">
+              <VendorGradeMatrixPanel token={token} />
               <VendorEvalSummaryPanel token={token} companyCode={companyCode} vendors={vendors} onReload={() => void loadTab("procurement")} />
               <ListReport title="공급업체 평가 (MM-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(vendorEvals)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "평가기간", render: (r) => r.evalPeriod }, { key: "s", header: "총점", align: "right", render: (r) => r.totalScore }, { key: "g", header: "등급", render: (r) => r.grade }]} />
             </div>
@@ -2028,6 +2034,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "procurement" && subKey === "customs" && (
             <div className="space-y-4">
+              <CustomsSummaryPanel token={token} companyCode={companyCode} />
               <CustomsDeclarationPanel token={token} companyCode={companyCode} purchaseOrders={purchaseOrders} />
               <ListReport
                 title="수입 통관관리 (MM-007 · VX01)"
@@ -2717,6 +2724,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "quality" && ["iqc", "ipqc", "oqc", "ncr"].includes(subKey) && (
             <div className="space-y-4">
+              {subKey === "ncr" && <NcrDefectPpmPanel token={token} />}
               {subKey === "ncr" && <NcrSummaryPanel token={token} />}
               {(subKey === "iqc" || subKey === "ipqc" || subKey === "oqc") && <InspectionSummaryPanel token={token} />}
               <ListReport
