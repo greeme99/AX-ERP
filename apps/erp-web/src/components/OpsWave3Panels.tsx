@@ -15,6 +15,7 @@ const STATUS_BADGE: Record<string, string> = {
   PENDING: "bg-amber-50 text-amber-700 border-amber-200",
   APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
   REJECTED: "bg-rose-50 text-rose-700 border-rose-200",
+  CANCELLED: "bg-slate-100 text-slate-600 border-slate-300",
 };
 
 export function OpsSummaryCard({
@@ -155,6 +156,18 @@ export function PeriodReopenPanel({
     }
   }
 
+  async function cancelReq(id: string) {
+    if (!token) return;
+    setMsg("");
+    try {
+      await erpFetch(`/api/v1/finance/period-reopen-requests/${id}/cancel`, { method: "POST" }, token);
+      setMsg("재오픈 요청 취소 완료");
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -200,6 +213,7 @@ export function PeriodReopenPanel({
               <div className="flex gap-1.5">
                 <button type="button" onClick={() => void decide(r.id, "APPROVED")} className="rounded bg-emerald-600 px-2 py-0.5 text-[10px] text-white">승인</button>
                 <button type="button" onClick={() => void decide(r.id, "REJECTED")} className="rounded bg-rose-600 px-2 py-0.5 text-[10px] text-white">반려</button>
+                <button type="button" onClick={() => void cancelReq(r.id)} className="rounded bg-slate-500 px-2 py-0.5 text-[10px] text-white">취소</button>
               </div>
             )}
           </div>

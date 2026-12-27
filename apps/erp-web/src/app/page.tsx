@@ -805,8 +805,9 @@ export default function ErpShellPage() {
           <button
             key={m.id}
             type="button"
+            aria-current={tab === m.id ? "page" : undefined}
             onClick={() => navigate(m.id)}
-            className={`h-full whitespace-nowrap px-4 text-[0.9rem] font-bold transition-colors hover:bg-tabhover ${
+            className={`h-full whitespace-nowrap px-4 text-[0.9rem] font-bold hover:bg-tabhover ${
               tab === m.id ? "bg-tabactive" : ""
             }`}
           >

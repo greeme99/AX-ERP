@@ -128,6 +128,20 @@ async fn create_reopen_request(
         ));
     }
 
+    let dup_pending: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT id FROM erp.period_reopen_requests WHERE company_code = $1 AND period_key = $2 AND status = 'PENDING' LIMIT 1",
+    )
+    .bind(company_code)
+    .bind(period_key)
+    .fetch_optional(&state.pool)
+    .await?;
+    if dup_pending.is_some() {
+        return Err(AppError::conflict(
+            "Conflict",
+            "동일 기간에 이미 대기 중인 재오픈 요청이 있습니다",
+        ));
+    }
+
     let id = Uuid::now_v7();
     let actor_sub = actor.as_ref().map(|Extension(a)| a.actor_id.as_str());
     let (requested_at,): (DateTime<Utc>,) = sqlx::query_as(

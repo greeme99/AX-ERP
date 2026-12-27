@@ -140,6 +140,7 @@ export function MissingStdCostPanel({
   periodKey: string;
 }) {
   const [rows, setRows] = useState<any[]>([]);
+  const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -159,13 +160,37 @@ export function MissingStdCostPanel({
     void load();
   }, [load]);
 
+  async function seedDrafts() {
+    if (!token) return;
+    setMsg("");
+    try {
+      const res = await erpFetch<{ inserted?: number }>(
+        "/api/v1/finance/missing-std-costs/seed-drafts",
+        { method: "POST", body: JSON.stringify({ companyCode, periodKey, baseCost: 0 }) },
+        token,
+      );
+      setMsg(`초안 표준원가 ${res?.inserted ?? 0}건 등록 완료`);
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5)
+          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7)
         </h3>
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!token || rows.length === 0}
+            onClick={() => void seedDrafts()}
+            className="rounded bg-tabactive px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+          >
+            일괄 초안 등록
+          </button>
           <button
             type="button"
             onClick={() =>
@@ -188,6 +213,7 @@ export function MissingStdCostPanel({
           </button>
         </div>
       </div>
+      {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="max-h-52 overflow-auto">
         <table className="w-full text-left text-xs">
           <thead>
