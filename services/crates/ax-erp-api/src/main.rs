@@ -44,6 +44,7 @@ mod batch11_gap;
 mod batch13_gap;
 mod batch14_gap;
 mod batch15_gap;
+mod batch16_gap;
 mod waves_awaz;
 mod waves_yab;
 
@@ -212,6 +213,7 @@ async fn main() {
         .merge(batch13_gap::routes())
         .merge(batch14_gap::routes())
         .merge(batch15_gap::routes())
+        .merge(batch16_gap::routes())
         .merge(dashboard::routes())
         .merge(shipment_reservation::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));

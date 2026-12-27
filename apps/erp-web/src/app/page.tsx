@@ -170,6 +170,11 @@ import {
   ProductionResultsSummaryPanel,
 } from "@/components/Batch15GapPanels";
 import {
+  CostVarianceAlertPanel,
+  GlAuditReadinessPanel,
+  PricingConflictCheckPanel,
+} from "@/components/Batch16GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1662,6 +1667,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "sales" && subKey === "prices" && (
             <div className="space-y-4">
+              <PricingConflictCheckPanel token={token} companyCode={companyCode} />
               <PricePolicyHealthPanel token={token} companyCode={companyCode} />
               <PriceConditionPanel token={token} companyCode={companyCode} pricePolicies={pricePolicies} itemsRef={itemsRef} customers={customers} />
               <ListReport title="가격정책 (SD-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(pricePolicies)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "p", header: "단가", align: "right", render: (r) => r.unitPrice }, { key: "c", header: "통화", render: (r) => r.currency }]} />
@@ -2164,6 +2170,7 @@ export default function ErpShellPage() {
           {/* 6. 재무·원가 */}
           {!selectedObj && tab === "finance" && subKey === "tb" && (
             <div className="space-y-4">
+              <GlAuditReadinessPanel token={token} companyCode={companyCode} />
               <GlControlSummaryPanel token={token} companyCode={companyCode} />
               <SmartGrid
                 title="전표 다중라인 입력 (FI-001 · 더존형 SmartGrid)"
@@ -2220,6 +2227,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "finance" && subKey === "costing" && (
             <div className="space-y-4">
+              <CostVarianceAlertPanel token={token} companyCode={companyCode} />
               <CostSummaryPanel token={token} companyCode={companyCode} />
               <form
                 onSubmit={(e) => {
