@@ -108,6 +108,11 @@ import {
   CostAnomalyPanel,
   IntegrityCheckPanel,
 } from "@/components/OpsWave2Panels";
+import {
+  OpsSummaryCard,
+  PeriodReopenPanel,
+  ScrapAlertPanel,
+} from "@/components/OpsWave3Panels";
 
 interface Paged<T> {
   items: T[];
@@ -1080,6 +1085,7 @@ export default function ErpShellPage() {
               {(subKey === "overview" || subKey === "alerts") && (
                 <div>
                   {subKey === "alerts" && <AlertCenterPanel token={token} companyCode={companyCode} />}
+                  <OpsSummaryCard token={token} companyCode={companyCode} />
                   <div className="mb-2.5 flex items-center justify-between">
                     <h2 className="text-sm font-bold text-slate-900">주요 KPI</h2>
                     <div className="flex items-center gap-2">
@@ -2075,6 +2081,7 @@ export default function ErpShellPage() {
               </div>
               <GrossMarginPanel token={token} />
               <YieldScrapPanel token={token} />
+              <ScrapAlertPanel token={token} companyCode={companyCode} plantCode={plantCode} />
               <EquipmentAllocPanel token={token} />
               <CostCloseVerifyPanel token={token} companyCode={companyCode} periodKey={period} />
               <BudgetControlPanel token={token} companyCode={companyCode} periodKey={period} />
@@ -2167,6 +2174,7 @@ export default function ErpShellPage() {
               </div>
               <KpiSnapshotPanel token={token} companyCode={companyCode} periodKey={period} />
               <CostAnomalyPanel token={token} companyCode={companyCode} />
+              <PeriodReopenPanel token={token} companyCode={companyCode} periodKey={period} />
               <CarryForwardPanel token={token} companyCode={companyCode} periodKey={period} />
               <ClosingChecklistPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport

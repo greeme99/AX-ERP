@@ -3,6 +3,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { erpFetch } from "../lib/api";
+import { downloadCsv } from "../lib/csv";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("ko-KR");
 
@@ -77,6 +78,27 @@ export function IntegrityCheckPanel({
             className="rounded bg-tabactive px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
           >
             {running ? "점검 중..." : "정합성 점검 실행"}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(
+                `integrity-checks-${companyCode}.csv`,
+                ["시각", "상태", "음수재고", "불균형전표", "만료예약", "Outbox대기", "DLQ"],
+                rows.map((r) => [
+                  r.checkedAt,
+                  r.overallStatus,
+                  r.negativeInventoryCount,
+                  r.unbalancedJournalCount,
+                  r.staleReservationCount,
+                  r.outboxPendingCount,
+                  r.outboxDlqCount,
+                ]),
+              )
+            }
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            CSV
           </button>
           <button
             type="button"
@@ -158,13 +180,36 @@ export function CompanyHealthPanel({ token }: { token: string | null }) {
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-xs font-bold text-slate-900">법인별 운영 헬스 비교 (Ops Wave 2)</h3>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-        >
-          새로고침
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(
+                "company-health.csv",
+                ["법인", "미결AR", "미결AP", "음수재고", "Outbox대기", "DLQ", "최근점검"],
+                rows.map((r) => [
+                  r.companyCode,
+                  r.openArAmount,
+                  r.openApAmount,
+                  r.negativeInventoryCount,
+                  r.outboxPendingCount,
+                  r.outboxDlqCount,
+                  r.lastCheckStatus,
+                ]),
+              )
+            }
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            새로고침
+          </button>
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
@@ -260,6 +305,27 @@ export function CostAnomalyPanel({
               className="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-right text-xs"
             />
           </label>
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(
+                `cost-anomalies-${companyCode}.csv`,
+                ["기간", "품목ID", "유형", "표준단가", "실제단가", "총차이", "차이율(%)"],
+                rows.map((r) => [
+                  r.periodKey,
+                  r.itemId,
+                  r.anomalyType,
+                  r.stdPrice,
+                  r.actualPrice,
+                  r.totalVariance,
+                  r.variancePct,
+                ]),
+              )
+            }
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            CSV
+          </button>
           <button
             type="button"
             onClick={() => void load()}
