@@ -181,6 +181,7 @@ export function IntegrityCheckPanel({
             {rows.map((r) => (
               <tr
                 key={r.id}
+                title="클릭하여 정합성 점검 이슈 조치 영역 열기"
                 onClick={() => {
                   setSelectedRow(r);
                   setNote(r.resolutionNote ?? "");
@@ -455,6 +456,7 @@ export function CostAnomalyPanel({
 
   async function unackOne(id: string) {
     if (!token) return;
+    if (!window.confirm("이 원가 이상 징후의 확인(ACK) 상태를 해제하시겠습니까?")) return;
     setMsg("");
     try {
       await erpFetch(`/api/v1/finance/cost-anomalies/${id}/ack`, { method: "DELETE" }, token);

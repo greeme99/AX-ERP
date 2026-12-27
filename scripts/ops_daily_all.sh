@@ -56,8 +56,10 @@ API_COUNT="$(pgrep -fc '/ax-erp-api$' || echo 0)"
 WORKER_COUNT="$(pgrep -fc '/ax-erp-worker$' || echo 0)"
 PG_STATUS="$(docker inspect -f '{{.State.Status}}' "${PG_CONTAINER}" 2>/dev/null || echo missing)"
 LATEST_BACKUP="$(ls -1t "${REPO_DIR}/backups"/axedp_erp_*.sql.gz 2>/dev/null | head -n 1 || true)"
+LATEST_BACKUP_FILE=""
 LATEST_BACKUP_BYTES=0
 if [[ -n "${LATEST_BACKUP}" && -f "${LATEST_BACKUP}" ]]; then
+  LATEST_BACKUP_FILE="$(basename "${LATEST_BACKUP}")"
   LATEST_BACKUP_BYTES="$(wc -c < "${LATEST_BACKUP}")"
 fi
 DISK_PCT="$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')"
@@ -70,6 +72,7 @@ cat > "${REPORT}" <<EOF
   "duration_sec": ${DURATION_SEC},
   "git_head": "${GIT_HEAD}",
   "pg_status": "${PG_STATUS}",
+  "latest_backup_file": "${LATEST_BACKUP_FILE}",
   "latest_backup_bytes": ${LATEST_BACKUP_BYTES},
   "api_health_code": ${API_HEALTH_CODE},
   "auth_401_code": ${AUTH_401_CODE},
