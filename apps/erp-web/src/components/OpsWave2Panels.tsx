@@ -283,7 +283,12 @@ export function CompanyHealthPanel({ token }: { token: string | null }) {
   return (
     <div id="ops-health" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-xs font-bold text-slate-900">법인별 운영 헬스 비교 (Ops Wave 2)</h3>
+        <h3 className="text-xs font-bold text-slate-900">
+          법인별 운영 헬스 비교 (Ops Wave 2·23)
+          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+            {rows.length}개 법인
+          </span>
+        </h3>
         <div className="flex items-center gap-1.5">
           <button
             type="button"

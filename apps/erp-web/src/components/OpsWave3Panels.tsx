@@ -107,6 +107,7 @@ export function PeriodReopenPanel({
 }) {
   const [rows, setRows] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [searchText, setSearchText] = useState("");
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -173,15 +174,28 @@ export function PeriodReopenPanel({
     }
   }
 
-  const filteredRows = statusFilter === "ALL" ? rows : rows.filter((r) => r.status === statusFilter);
+  const q = searchText.trim().toLowerCase();
+  const filteredRows = rows.filter((r) => {
+    if (statusFilter !== "ALL" && r.status !== statusFilter) return false;
+    if (q && !String(r.reason ?? "").toLowerCase().includes(q) && !String(r.periodKey ?? "").toLowerCase().includes(q)) return false;
+    return true;
+  });
 
   return (
     <div id="fin-reopen" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3·13·16·18)
+          마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3·13·16·18·23)
         </h3>
         <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="사유 검색..."
+            aria-label="재오픈 사유 검색"
+            className="w-28 rounded border border-slate-300 px-1.5 py-0.5 text-[11px]"
+          />
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -370,7 +384,7 @@ export function ScrapAlertPanel({
             type="button"
             onClick={() =>
               downloadCsv(
-                `scrap-alerts-${companyCode}-${plantCode}.csv`,
+                `scrap-alerts-${companyCode}-${plantCode}-ge${maxPct}.csv`,
                 ["작업지시번호", "상태", "양품수량", "스크랩수량", "스크랩율(%)"],
                 rows.map((r) => [r.orderNo, r.status, r.completedQty, r.scrapQty, r.scrapRatePct]),
               )
