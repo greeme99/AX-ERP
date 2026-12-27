@@ -131,6 +131,7 @@ export default function ErpShellPage() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [bellOpen, setBellOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [guideTab, setGuideTab] = useState<"scenarios" | "playbook">("scenarios");
   const [showTcode, setShowTcode] = useState(true);
@@ -567,36 +568,6 @@ export default function ErpShellPage() {
           <span className="whitespace-nowrap rounded bg-blue-500/30 px-2 py-0.5 text-[11px] font-semibold">
             ERP HQ
           </span>
-          <ApiHealthBadge />
-          <ShortcutHintBadge />
-          <div className="ml-2 hidden items-center gap-2 text-xs md:flex">
-            <select
-              value={companyCode}
-              onChange={(e) => setCompanyCode(e.target.value)}
-              className="rounded bg-white/10 px-2 py-1 text-white"
-            >
-              <option className="text-slate-900" value="AX">AX 법인</option>
-              <option className="text-slate-900" value="DEMO">DEMO 법인</option>
-            </select>
-            <select
-              value={plantCode}
-              onChange={(e) => setPlantCode(e.target.value)}
-              className="rounded bg-white/10 px-2 py-1 text-white"
-            >
-              <option className="text-slate-900" value="P01">P01 본공장</option>
-              <option className="text-slate-900" value="P02">P02 제2공장</option>
-            </select>
-            <label className="relative flex items-center rounded bg-white/10 px-2 py-1 text-white">
-              <Calendar className="mr-1.5 h-3.5 w-3.5 opacity-80" />
-              <input
-                type="month"
-                value={period}
-                onChange={(e) => setPeriod(e.target.value)}
-                style={{ colorScheme: "dark" }}
-                className="bg-transparent text-white outline-none"
-              />
-            </label>
-          </div>
         </div>
 
         <div className="flex items-center gap-2.5 text-xs">
@@ -630,6 +601,7 @@ export default function ErpShellPage() {
               setGuideOpen(true);
               setBellOpen(false);
               setSettingsOpen(false);
+              setContextOpen(false);
             }}
             className="flex items-center gap-1 whitespace-nowrap rounded bg-white/10 px-2.5 py-1.5 font-semibold hover:bg-white/20"
           >
@@ -644,6 +616,7 @@ export default function ErpShellPage() {
               onClick={() => {
                 setBellOpen((v) => !v);
                 setSettingsOpen(false);
+                setContextOpen(false);
               }}
               className="relative rounded p-1.5 hover:bg-white/10"
             >
@@ -701,6 +674,7 @@ export default function ErpShellPage() {
               onClick={() => {
                 setSettingsOpen((v) => !v);
                 setBellOpen(false);
+                setContextOpen(false);
               }}
               className="rounded p-1.5 hover:bg-white/10"
             >
@@ -732,6 +706,16 @@ export default function ErpShellPage() {
                     />
                   </button>
                 </label>
+                <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-700">
+                    <span>시스템 상태</span>
+                    <ApiHealthBadge />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-700">
+                    <span>단축키 도움말</span>
+                    <ShortcutHintBadge />
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -833,13 +817,32 @@ export default function ErpShellPage() {
             sidebarOpen ? "w-60" : "w-14"
           }`}
         >
-          <div className="flex h-11 items-center justify-between bg-tabbar px-3 text-xs font-semibold text-white">
-            {sidebarOpen && <span className="truncate">{companyCode} · {plantCode}</span>}
+          <div className="relative flex h-11 items-center justify-between bg-tabbar px-3 text-xs font-semibold text-white">
+            {sidebarOpen && (
+              <button
+                type="button"
+                aria-expanded={contextOpen}
+                aria-label="법인 · 공장 · 기간 선택"
+                onClick={() => {
+                  setContextOpen((v) => !v);
+                  setBellOpen(false);
+                  setSettingsOpen(false);
+                }}
+                className="flex min-w-0 flex-1 items-center justify-between gap-1 rounded px-1.5 py-1 text-left transition-colors hover:bg-white/10"
+              >
+                <span className="truncate">{companyCode} · {plantCode} · {period}</span>
+                <span className="shrink-0 opacity-75">▾</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
+              onClick={() => {
+                setSidebarOpen((v) => !v);
+                setContextOpen(false);
+              }}
               aria-label="사이드바 토글"
               title={sidebarOpen ? "사이드바 접기" : "사이드바 펼치기"}
+              className="ml-1 shrink-0 rounded p-1 hover:bg-white/10"
             >
               {sidebarOpen ? (
                 <PanelLeftClose className="h-4 w-4" />
@@ -847,6 +850,55 @@ export default function ErpShellPage() {
                 <PanelLeftOpen className="h-4 w-4" />
               )}
             </button>
+            {sidebarOpen && contextOpen && (
+              <div className="absolute left-2 right-2 top-12 z-30 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3 text-xs font-normal text-slate-800 shadow-lg">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-900">작업 컨텍스트</span>
+                  <button
+                    type="button"
+                    aria-label="컨텍스트 닫기"
+                    onClick={() => setContextOpen(false)}
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-500">법인</span>
+                  <select
+                    value={companyCode}
+                    onChange={(e) => setCompanyCode(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-tabactive"
+                  >
+                    <option value="AX">AX 법인</option>
+                    <option value="DEMO">DEMO 법인</option>
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-500">공장</span>
+                  <select
+                    value={plantCode}
+                    onChange={(e) => setPlantCode(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-tabactive"
+                  >
+                    <option value="P01">P01 본공장</option>
+                    <option value="P02">P02 제2공장</option>
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-500">회계 기간</span>
+                  <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                    <Calendar className="mr-1.5 h-3.5 w-3.5 text-slate-500" />
+                    <input
+                      type="month"
+                      value={period}
+                      onChange={(e) => setPeriod(e.target.value)}
+                      className="w-full bg-transparent text-xs text-slate-900 outline-none"
+                    />
+                  </div>
+                </label>
+              </div>
+            )}
           </div>
           {!sidebarOpen ? (
             <ul className="space-y-1 p-2">
