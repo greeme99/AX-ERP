@@ -1,0 +1,43 @@
+name: ERP FIFO shipment LOT reservation E2E
+on:
+  pull_request:
+    paths:
+      - 'services/**'
+      - '.github/workflows/shipment-lot-reservation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-postgres-o2c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout exact P68 MES Shipment receiver
+        uses: actions/checkout@v4
+        with:
+          repository: greeme99/AX-MES
+          ref: 022958fdc6b6188718d1077e55eb207c483de934
+          path: p66-mes
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: p66-mes/api/package-lock.json
+      - name: Build exact MES Nest API and Prisma client
+        working-directory: p66-mes/api
+        run: |
+          npm ci
+          npm run db:generate
+          npm run build
+      - run: python -m pip install cryptography
+      - name: Build ERP API and run actual ERP to MES cross-app E2E
+        run: bash services/tests/e2e/run_wave1_o2c_e2e.sh
+        env:
+          ERP_SHIPMENT_LOT_RESERVATION_LEASE_SECONDS: '120'
+          P66_MES_API_DIR: ${{ github.workspace }}/p66-mes/api
+          P66_MES_DATABASE_URL: postgresql://erp_e2e:erp_e2e_password@127.0.0.1:15439/p66_mes_e2e

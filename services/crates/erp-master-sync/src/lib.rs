@@ -57,6 +57,17 @@ pub struct PartnerPayload {
     pub payment_term: Option<String>,
     pub status: Option<String>,
     pub company_code: String,
+    #[serde(default)]
+    pub version: Option<i32>,
+    #[serde(default)]
+    pub roles: Option<Vec<PartnerRolePayload>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PartnerRolePayload {
+    pub role: String,
+    #[serde(rename = "isActive")]
+    pub is_active: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -181,13 +192,16 @@ pub async fn handle_partner_upserted(
     let country = p.country_code.unwrap_or_else(|| "KR".to_string());
     let currency = p.currency.unwrap_or_else(|| "KRW".to_string());
     let status = p.status.unwrap_or_else(|| "ACTIVE".to_string());
+    let version = p.version.unwrap_or(0);
+    let customer_role_active = p.roles.as_ref().is_some_and(|roles| roles.iter().any(|r| r.role == "CUSTOMER" && r.is_active));
+    let mut applied = false;
 
     if to_customer {
-        sqlx::query(
+        let rows = sqlx::query(
             r#"
             INSERT INTO erp.customers
-                (id, customer_code, customer_name, mdm_partner_id, country_code, currency, payment_term, status, company_code)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                (id, customer_code, customer_name, mdm_partner_id, country_code, currency, payment_term, status, company_code, mdm_version, customer_role_active)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             ON CONFLICT (customer_code) DO UPDATE SET
                 customer_name = EXCLUDED.customer_name,
                 mdm_partner_id = EXCLUDED.mdm_partner_id,
@@ -196,7 +210,11 @@ pub async fn handle_partner_upserted(
                 payment_term = COALESCE(EXCLUDED.payment_term, erp.customers.payment_term),
                 status = EXCLUDED.status,
                 company_code = EXCLUDED.company_code,
+                mdm_version = EXCLUDED.mdm_version,
+                customer_role_active = EXCLUDED.customer_role_active,
                 updated_at = NOW()
+            WHERE erp.customers.mdm_version <= EXCLUDED.mdm_version
+              AND (erp.customers.mdm_partner_id IS NULL OR erp.customers.mdm_partner_id = EXCLUDED.mdm_partner_id)
             "#,
         )
         .bind(Uuid::now_v7())
@@ -208,12 +226,15 @@ pub async fn handle_partner_upserted(
         .bind(&p.payment_term)
         .bind(&status)
         .bind(&p.company_code)
+        .bind(version)
+        .bind(customer_role_active)
         .execute(&mut *tx)
         .await?;
+        applied |= rows.rows_affected() > 0;
     }
 
     if to_vendor {
-        sqlx::query(
+        let rows = sqlx::query(
             r#"
             INSERT INTO erp.vendors
                 (id, vendor_code, vendor_name, mdm_partner_id, country_code, currency, payment_term, status, company_code)
@@ -240,10 +261,11 @@ pub async fn handle_partner_upserted(
         .bind(&p.company_code)
         .execute(&mut *tx)
         .await?;
+        applied |= rows.rows_affected() > 0;
     }
 
     tx.commit().await?;
-    Ok(SyncResult { applied: true })
+    Ok(SyncResult { applied })
 }
 
 pub async fn handle_warehouse_synced(
