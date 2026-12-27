@@ -280,13 +280,30 @@ export function CompanyHealthPanel({ token }: { token: string | null }) {
     void load();
   }, [load]);
 
+  const totalOutboxPending = rows.reduce((sum, r) => sum + Number(r.outboxPendingCount ?? 0), 0);
+  const totalOutboxDlq = rows.reduce((sum, r) => sum + Number(r.outboxDlqCount ?? 0), 0);
+
   return (
     <div id="ops-health" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          법인별 운영 헬스 비교 (Ops Wave 2·23)
+          법인별 운영 헬스 비교 (Ops Wave 2·23·24)
           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
             {rows.length}개 법인
+          </span>
+          <span
+            className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+              totalOutboxPending > 0 ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            Outbox 대기 {fmt(totalOutboxPending)}
+          </span>
+          <span
+            className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+              totalOutboxDlq > 0 ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"
+            }`}
+          >
+            DLQ {fmt(totalOutboxDlq)}
           </span>
         </h3>
         <div className="flex items-center gap-1.5">

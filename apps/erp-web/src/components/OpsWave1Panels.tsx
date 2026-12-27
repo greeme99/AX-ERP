@@ -121,8 +121,26 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
   return (
     <div id="ops-dlq" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold text-slate-900">Outbox DLQ 개별 이벤트 운영 콘솔 (Ops Wave 1·6·11·20)</h3>
+        <h3 className="text-xs font-bold text-slate-900">
+          Outbox DLQ 개별 이벤트 운영 콘솔 (Ops Wave 1·6·11·20·24)
+          <span
+            className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+              visibleRows.length > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {typeFilter ? `${visibleRows.length} / ${rows.length}건` : `${rows.length}건`}
+          </span>
+        </h3>
         <div className="flex items-center gap-1.5">
+          {typeFilter && (
+            <button
+              type="button"
+              onClick={() => setTypeFilter("")}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              필터 초기화
+            </button>
+          )}
           {visibleRows.length > 0 && (
             <label className="mr-1 flex cursor-pointer items-center gap-1 text-[11px] text-slate-600">
               <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} />

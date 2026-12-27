@@ -3,6 +3,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { erpFetch } from "../lib/api";
+import { downloadCsv } from "../lib/csv";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("ko-KR");
 
@@ -38,17 +39,36 @@ export function KpiTrendPanel({
 
   return (
     <div id="fin-kpi-trend" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-2 flex items-center justify-between">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          최근 6개월 재무 · 원가 KPI 추이 (Ops Wave 4)
+          최근 6개월 재무 · 원가 KPI 추이 (Ops Wave 4·24)
+          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+            {series.length}개월
+          </span>
         </h3>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-        >
-          새로고침
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={series.length === 0}
+            onClick={() =>
+              downloadCsv(
+                `kpi-trend-${companyCode}.csv`,
+                ["기간", "미결AR", "미결AP", "총원가"],
+                series.map((s) => [s.periodKey, s.openArAmount, s.openApAmount, s.totalCost]),
+              )
+            }
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
+          >
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            새로고침
+          </button>
+        </div>
       </div>
       <div className="mb-3 flex flex-wrap gap-4 text-[11px] text-slate-600">
         <span>평균 미결 AR <b className="text-blue-700">{fmt(data?.avgOpenAr)}</b></span>

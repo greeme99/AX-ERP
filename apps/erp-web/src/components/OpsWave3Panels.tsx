@@ -291,6 +291,7 @@ export function ScrapAlertPanel({
 }) {
   const [maxPct, setMaxPct] = useState("5");
   const [rows, setRows] = useState<any[]>([]);
+  const [onlyWithNote, setOnlyWithNote] = useState(false);
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
@@ -346,20 +347,32 @@ export function ScrapAlertPanel({
     }
   }
 
+  const visibleRows = onlyWithNote
+    ? rows.filter((r) => typeof r.causeNote === "string" && r.causeNote.trim().length > 0)
+    : rows;
+
   return (
     <div id="mfg-scrap-alert" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          공정 스크랩 · 수율 임계치 경보 (Ops Wave 3·18)
+          공정 스크랩 · 수율 임계치 경보 (Ops Wave 3·18·24)
           <span
             className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-bold ${
-              rows.length > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"
+              visibleRows.length > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"
             }`}
           >
-            {rows.length}건
+            {onlyWithNote ? `${visibleRows.length} / ${rows.length}건` : `${rows.length}건`}
           </span>
         </h3>
-        <div className="flex items-center gap-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <label className="mr-1 flex cursor-pointer items-center gap-1 text-[11px] text-slate-600">
+            <input
+              type="checkbox"
+              checked={onlyWithNote}
+              onChange={(e) => setOnlyWithNote(e.target.checked)}
+            />
+            메모 있음만
+          </label>
           <label className="flex items-center gap-1 text-[11px] text-slate-600">
             임계치(%)
             <input
@@ -385,8 +398,15 @@ export function ScrapAlertPanel({
             onClick={() =>
               downloadCsv(
                 `scrap-alerts-${companyCode}-${plantCode}-ge${maxPct}.csv`,
-                ["작업지시번호", "상태", "양품수량", "스크랩수량", "스크랩율(%)"],
-                rows.map((r) => [r.orderNo, r.status, r.completedQty, r.scrapQty, r.scrapRatePct]),
+                ["작업지시번호", "상태", "양품수량", "스크랩수량", "스크랩율(%)", "원인메모"],
+                visibleRows.map((r) => [
+                  r.orderNo,
+                  r.status,
+                  r.completedQty,
+                  r.scrapQty,
+                  r.scrapRatePct,
+                  r.causeNote ?? "",
+                ]),
               )
             }
             className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
@@ -409,7 +429,7 @@ export function ScrapAlertPanel({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {visibleRows.map((r) => (
               <tr key={r.id} className="border-b border-slate-100">
                 <td className="py-1.5 pr-2 font-mono text-[11px]">{r.orderNo}</td>
                 <td className="py-1.5 pr-2">{r.status}</td>
@@ -420,17 +440,23 @@ export function ScrapAlertPanel({
                   <button
                     type="button"
                     onClick={() => void saveCauseNote(r.id, r.causeNote)}
-                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] text-slate-700 hover:bg-slate-100"
+                    className={`rounded border px-2 py-0.5 text-[10px] hover:opacity-90 ${
+                      r.causeNote
+                        ? "border-emerald-200 bg-emerald-50 font-semibold text-emerald-700"
+                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                    }`}
                   >
-                    {r.causeNote ? r.causeNote : "메모 등록"}
+                    {r.causeNote ? `메모 있음 · ${r.causeNote}` : "메모 등록"}
                   </button>
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && (
+            {visibleRows.length === 0 && (
               <tr>
                 <td colSpan={6} className="py-3 text-center text-[11px] text-slate-400">
-                  임계치({maxPct}%)를 초과한 작업지시가 없습니다.
+                  {onlyWithNote
+                    ? "원인 메모가 등록된 스크랩 경보 항목이 없습니다."
+                    : `임계치(${maxPct}%)를 초과한 작업지시가 없습니다.`}
                 </td>
               </tr>
             )}

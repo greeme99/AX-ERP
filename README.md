@@ -96,6 +96,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Ops Wave 21 — 운영 고도화**: 정합성 `Findings 복사`·`"복사됨 ✓"`, `KpiComparePanel` AR/AP 비율 막대, `제조원가` 빠른 이동 앵커 바
 - **Ops Wave 22 — 운영 고도화**: `AuditLogSearchPanel` 모달 메타 요약 줄, `CostAnomalyPanel` 건수 배지, `제조원가` `↑ 맨 위로` 버튼, `kcadm :8081` FAQ
 - **Ops Wave 23 — 운영 고도화**: `PeriodReopenPanel` `사유 검색...` 필터, `ScrapAlertPanel` CSV 임계치 파일명, `CompanyHealthPanel` 법인 수 배지 (총 **87개 테이블**)
+- **Ops Wave 24 — 운영 고도화**: `KpiTrendPanel` `N개월` 배지·CSV, `ops_daily_all.sh` `dlq_count` 기록, `ScrapAlertPanel` `메모 있음만` 필터·유무 배지, `OutboxDlqConsolePanel` 건수 배지·필터 초기화, `CompanyHealthPanel` `Outbox 대기`/`DLQ` 합계 배지
 
 ### 운영 스크립트 (7종)
 
