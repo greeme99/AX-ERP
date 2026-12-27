@@ -67,6 +67,12 @@ import {
   CreditLimitPanel,
   CustomsHsPanel,
 } from "@/components/WaveYABPanels";
+import {
+  AgingAllowancePanel,
+  ApiHealthBadge,
+  ContractPricePanel,
+  FxSensitivityPanel,
+} from "@/components/WaveACAFPanels";
 
 interface Paged<T> {
   items: T[];
@@ -531,6 +537,7 @@ export default function ErpShellPage() {
           <span className="whitespace-nowrap rounded bg-blue-500/30 px-2 py-0.5 text-[11px] font-semibold">
             ERP HQ
           </span>
+          <ApiHealthBadge />
           <div className="ml-2 hidden items-center gap-2 text-xs md:flex">
             <select
               value={companyCode}
@@ -1312,6 +1319,7 @@ export default function ErpShellPage() {
                   await loadTab("sales");
                 }}
               />
+              <ContractPricePanel token={token} companyCode={companyCode} />
               <CreditLimitPanel token={token} companyCode={companyCode} />
               <ListReport
                 title="수주 목록 (SD-001 · 전채널 통합)"
@@ -1734,6 +1742,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "procurement" && subKey === "inventory" && (
             <div className="space-y-4">
+              <AgingAllowancePanel token={token} />
               <MonthlyInventoryLedgerPanel token={token} periodKey={period} />
               <ListReport title="재고 현황 (MM-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("inventory.csv", ["창고", "품목ID", "현재고"], inventoryRows.map((r) => [r.warehouseCode, r.itemId, r.qtyOnHand]))} columns={[{ key: "wh", header: "창고", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
             </div>
@@ -2079,6 +2088,7 @@ export default function ErpShellPage() {
                   );
                 })}
               </div>
+              <FxSensitivityPanel token={token} />
               <IcReconcileCashflowPanel token={token} companyCode={companyCode} />
               <IcEliminationPanel token={token} periodKey={period} />
               <ListReport

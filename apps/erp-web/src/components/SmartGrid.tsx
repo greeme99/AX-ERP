@@ -208,6 +208,23 @@ export function SmartGrid({
               </tr>
             )}
           </tbody>
+          {rows.length > 0 && columns.some((c) => c.type === "number") && (
+            <tfoot className="bg-slate-50 text-[11px] font-bold text-slate-700">
+              <tr className="border-t border-slate-200">
+                <td className="px-2 py-1.5 text-center">합</td>
+                {columns.map((c) => {
+                  if (c.type !== "number") return <td key={c.key} className="px-2 py-1.5" />;
+                  const sum = rows.reduce((acc, r) => acc + (Number(r[c.key]) || 0), 0);
+                  return (
+                    <td key={c.key} className="px-2 py-1.5 text-right tabular-nums">
+                      {sum.toLocaleString("ko-KR")}
+                    </td>
+                  );
+                })}
+                <td />
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     </div>

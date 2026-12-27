@@ -8,7 +8,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 | 영역 | 경로 | 설명 |
 |---|---|---|
-| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0030` 마이그레이션, 77 tables) |
+| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0031` 마이그레이션, 78 tables) |
 | **Next.js 15 통합 웹 UI** | `apps/erp-web` | 9대 영역 전체 메뉴, 전채널 수주, `SmartGrid`, `TabbedObjectPage`, `사용자 가이드`, PKCE SSO + `refresh_token` 자동 갱신 (`:5184`) |
 | **Outbox Relay Worker** | `services/crates/ax-erp-worker` | CloudEvents `1.0` 멀티 라우팅(`WMS`/`EIS`/`CRM`/`Archive`), 재시도 및 DLQ |
 | **공통 / 도메인 / 동기화** | `services/crates/{erp-core,erp-domain,erp-master-sync}` | Keycloak RS256 JWKS(`aud=ax-erp-api`, `sub`), 동적 채번(`{SEQ:N}`), MDM/WMS/CRM 멱등 동기화 |
@@ -17,7 +17,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 ## 구현 완료 범위
 
-### 1. 코어 도메인 & 마이그레이션 (`0001`~`0030`)
+### 1. 코어 도메인 & 마이그레이션 (`0001`~`0031`)
 - **Wave 1 O2C & 전채널 수주 (`0012`)**: 고객·수주(`B2B_CRM`, `B2B_PRM`, `B2C`, `ONLINE`, `D2C`)·출하지시·WMS 출고소비(멱등)·송장/AR/매출인식
 - **Phase 2 코어 (`0002`~`0011`)**: Procurement(MM), Inventory/LOT·Serial(FIFO), Production/MRP(MES 대사), Quality(QMS/SPC `Cp·Cpk`/CAPA), FI/CO(복식부기/시산표/AR·AP/`KR_VAT_10`), Engineering(BOM/ECO), SCM(예측/MAPE/S&OP), `MFDS` 우선 UDI/Genealogy, 환율·가격정책·원가 실행
 - **Wave A — SAP 데이터 정합성 (`0013`)**: `erp.audit_logs`(`before/after JSON`), `erp.fiscal_period_closes` 유니크 잠금, `ensure_period_open()`(`HTTP 409`), `SY-007` 감사로그 / `FI-007` 월말마감 UI
@@ -49,6 +49,10 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Wave Z — 부서별 예산 대 실적 집행률 통제 (`0029`)**: `GET/POST /finance/budgets`, `POST /finance/budget-check`
 - **Wave AA — 다중 행 체크박스 일괄 액션 바**: `ListReport.tsx` `bulkActions` opt-in 지원
 - **Wave AB — HS Code·원산지 마스터 · 통관 체크리스트 (`0030`)**: `GET/POST /logistics/hs-codes`(`LE-003`)
+- **Wave AC — 계약·단가 유효기간 관리 (`0031`)**: `GET/POST /sales/contract-prices`(`ACTIVE`/`EXPIRING_SOON`/`EXPIRED`)
+- **Wave AD — 장기체화 재고 연령 · 평가충당금 추정**: `GET /inventory/aging-allowance`(0~30 / 31~90 / 90일+ 구간)
+- **Wave AE — `:4020` 상태 배지 · `SmartGrid` 합계 바**: 상단 실시간 헬스 배지 + 숫자 컬럼 자동 합계 푸터
+- **Wave AF — 다법인 환율 변동 민감도 시뮬레이터**: `POST /finance/fx-sensitivity`(`±5%`/`±10%` KRW 손익)
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템
