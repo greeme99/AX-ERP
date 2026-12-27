@@ -1,43 +1,62 @@
 # AX-ERP
 
-AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코어(`services/`)**, **MVP 독립 웹 UI(`web/`)**, 설계 명세(v1~v5), 그리고 레퍼런스 프로토타입(`prototype/`)을 포함하는 저장소다.
+AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코어(`services/`)**, **Next.js 15 통합 웹 UI(`apps/erp-web/`, `:5184`)**, MVP 정적 UI(`web/`), 설계 명세(v1~v5), 그리고 레퍼런스 프로토타입(`prototype/`)을 포함하는 저장소다.
+
+**아키텍처 원칙**: `SAP S/4HANA` 데이터 정합성 + `영림원 K-System Ace` 제조원가 로직 + `더존 Amaranth 10` 한국형 그리드 UX + `비젠트로 UniERP` 웹 다법인 구조를 경량 웹 ERP로 재조립했다.
 
 ## 구성
 
 | 영역 | 경로 | 설명 |
 |---|---|---|
-| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, 41 tables) |
+| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0017` 마이그레이션, 59 tables) |
+| **Next.js 15 통합 웹 UI** | `apps/erp-web` | 9대 영역 전체 메뉴, 전채널 수주, `SmartGrid`, `TabbedObjectPage`, `사용자 가이드`, PKCE SSO + `refresh_token` 자동 갱신 (`:5184`) |
 | **Outbox Relay Worker** | `services/crates/ax-erp-worker` | CloudEvents `1.0` 멀티 라우팅(`WMS`/`EIS`/`CRM`/`Archive`), 재시도 및 DLQ |
 | **공통 / 도메인 / 동기화** | `services/crates/{erp-core,erp-domain,erp-master-sync}` | Keycloak RS256 JWKS(`aud=ax-erp-api`, `sub`), 동적 채번(`{SEQ:N}`), MDM/WMS/CRM 멱등 동기화 |
-| **MVP 독립 웹 UI** | `web/` | CEO Executive, 매출/재고 Trend, SCM/Production Control Tower, Inventory, AI Copilot (`:5183`) |
-| **레퍼런스 프로토타입** | `prototype/` | FastAPI + React + PostgreSQL (`erp_proto`, 기능 명세/시나리오 Oracle) |
-| **설계 명세** | `1.0_*.md` ~ `5.8_*.md` | 메뉴 구조, 기능/화면 정의서, ERD, OpenAPI, MVP/Pilot 계획 |
+| **MVP 독립 정적 UI** | `web/` | 경량 HTML/JS/CSS Control Tower & AI Copilot 데모 뷰 |
+| **레퍼런스 프로토타입** | `prototype/` | FastAPI + React + PostgreSQL (`erp_proto`, `:5183` 기능 비교 기준) |
 
-## 구현된 도메인 (`services/`)
+## 구현 완료 범위
 
-- **Wave 1 O2C**: 고객, 수주 생성/확정/취소, 출하지시, WMS 출고소비(멱등), 송장/AR/매출인식
-- **Phase 2 코어**: Procurement(MM), Inventory/LOT·Serial(FIFO), Production/MRP(MES 완료 대사), Quality(QMS 연계/SPC `Cp·Cpk`/CAPA), FI/CO(복식부기/시산표/AR·AP 자동기표/기간마감), Engineering(BOM 트리/ECO), SCM(수요예측/MAPE/S&OP)
-- **MVP 대시보드 & AI Copilot**: `GET /api/v1/dashboard/{executive,scm-control-tower,production-control-tower,inventory,trends}`, `GET /api/v1/copilot/briefing`, `POST /api/v1/copilot/ask` (`rule-based-v1` 기본, `COPILOT_MODE=gemini` 확장 + 자동 폴백)
-- **연계 어댑터 (`X-Internal-Event-Secret` + 멱등 Inbox)**: `mdm-item-*`, `mdm-partner-upserted`(`CUSTOMER`/`VENDOR`/`BOTH`), `mdm-bom-released`, `wms-goods-issue`, `wms-stock-adjusted`, `crm-erp-handoff-requested`, `mes-completion`, `qms-inspection-completed`, `scm-sop-approved`
+### 1. 코어 도메인 & 마이그레이션 (`0001`~`0017`)
+- **Wave 1 O2C & 전채널 수주 (`0012`)**: 고객·수주(`B2B_CRM`, `B2B_PRM`, `B2C`, `ONLINE`, `D2C`)·출하지시·WMS 출고소비(멱등)·송장/AR/매출인식
+- **Phase 2 코어 (`0002`~`0011`)**: Procurement(MM), Inventory/LOT·Serial(FIFO), Production/MRP(MES 대사), Quality(QMS/SPC `Cp·Cpk`/CAPA), FI/CO(복식부기/시산표/AR·AP/`KR_VAT_10`), Engineering(BOM/ECO), SCM(예측/MAPE/S&OP), `MFDS` 우선 UDI/Genealogy, 환율·가격정책·원가 실행
+- **Wave A — SAP 데이터 정합성 (`0013`)**: `erp.audit_logs`(`before/after JSON`), `erp.fiscal_period_closes` 유니크 잠금, `ensure_period_open()`(`HTTP 409`), `SY-007` 감사로그 / `FI-007` 월말마감 UI
+- **Wave B — 비젠트로 다법인·거점 이전 (`0014`)**: `erp.transfer_orders`(`PLANNED` → `IN_TRANSIT` → `RECEIVED`, `inventory_tx` 쌍둥이 기장), `KRW` 환산 연결 시산표(`LE-002`, `FI-008`)
+- **Wave C — 영림원 제조원가 (`0015`)**: `erp.cost_std`, `cost_allocations`(기본 배부기준 **`LABOR_HOUR`**), `cost_variances`(단가·수량·총 차이분석, `FI-004`)
+- **Wave D — 더존 한국형 그리드 UX**: 공통 `SmartGrid.tsx`(`Enter`/`Tab`/방향키 이동, 인라인 편집, **Excel 다중행 `Ctrl+V` 붙여넣기**, 일괄 인쇄/저장) — `SD-001` · `MM-001` · `FI-001` 적용
+- **Wave E — 자동분개·다단계 결재선 (`0016`)**: `posting_rules`(`GR`/`GI`/`PROD_COMPLETE`/`COST_VAR`, `dryRun` 지원) + 금액 조건별 1~3단계 `approval_lines`(`SY-001`, `FI-001`)
+- **Wave F — 실투입·WIP·외주 (`0017`)**: `GET /costing/labor-hours`, 기말 재공품(`wip_valuations`), 외주 사급·유상(`subcontract_orders`, `PP-008`)
+- **Wave G — 탭형 상세 & 정형 인쇄**: 4탭 `TabbedObjectPage.tsx`(헤더 요약 · 전체 필드 · 결재선·이력 · 감사이력) + `@media print` A4 출력 규칙
+- **Wave H — 외화평가 & 권한 매트릭스**: `GET /finance/fx-revaluation`(`FI-010`), `GET /system/rbac-matrix`(`SY-005`)
+
+### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
+- **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템
+- **공통 기능**: 법인/사업장/회계기간 Context 전환 자동 재조회, `T-Code` 검색(`Ctrl+K`) 및 보이기/숨기기 토글, `최근 접속 메뉴`, `☆ MY` 즐겨찾기, `사용자 가이드`(`E2E 시나리오` · `Playbook` 탭), `SY-004` CSV 데이터 이관 도구, `QM-011` 역추적 조회
+
+### 3. MDM · 유관 시스템 데이터 동기화
+- `erp.item_references`(42), `erp.warehouse_references`(4), `erp.customers`(6), `erp.vendors`(6), `erp.bom_items`(19)
+- `erp.eco_requests`(10, PLM), `erp.production_orders`(14, DEMO+MES), `erp.production_results`(33, MES), `erp.quality_inspections`(10, DEMO/QMS+MES), `erp.inspection_standards`(5, QMS), `erp.capa_actions`(10, QMS), `erp.sales_quotes`(5, CRM), `erp.sales_returns`(5, CRM)
 
 ## 빠른 시작 및 검증
 
 ```bash
-# 1. Rust 빌드 및 단위 테스트 (23/23)
+# 1. Rust 빌드 및 단위 테스트 (27/27)
 cd services
 cargo test --workspace
 
-# 2. API / Worker 기동 (:4020)
+# 2. API 기동 (:4020)
 DATABASE_URL="postgresql://greeme:CHANGE_ME@127.0.0.1:15432/axedp" \
 AUTH_REQUIRED=true \
 KEYCLOAK_ISSUER="http://127.0.0.1:8081/realms/ax-enterprise" \
 KEYCLOAK_AUDIENCE="ax-erp-api" \
 cargo run --release --bin ax-erp-api
 
-# 3. MVP 독립 웹 UI (:5183)
-python3 -m http.server 5183 --directory web
+# 3. Next.js 15 통합 웹 UI (:5184)
+cd apps/erp-web
+npm run typecheck && npm run build
+npx next start -H 127.0.0.1 -p 5184
 
-# 4. 전체 자동 회귀 E2E 게이트 (9/9, confidential ax-erp-cli 클라이언트)
+# 4. 전체 자동 회귀 E2E 게이트 (10/10, confidential ax-erp-cli 클라이언트)
 ./services/tests/e2e/phase2_e2e_smoke.sh
 ```
 
@@ -46,8 +65,11 @@ python3 -m http.server 5183 --directory web
 ## 주요 문서
 
 - [docs/rust-migration-plan.md](docs/rust-migration-plan.md) — Rust 표준화 전환 계획 및 도메인 로드맵
+- [docs/enterprise-erp-implementation-plan.md](docs/enterprise-erp-implementation-plan.md) — 엔터프라이즈 ERP 구현 계획
+- [docs/e2e-scenarios-by-division.md](docs/e2e-scenarios-by-division.md) — 사업부문별 E2E 시나리오 북
 - [docs/mvp-demo-runbook.md](docs/mvp-demo-runbook.md) — Week 6 MVP 시연 런북 및 Gemini Copilot 전환
 - [docs/pilot-integration-map.md](docs/pilot-integration-map.md) — Pilot 단계 `AX-MES`/`AX-QMS`/`AX-SCM` 발행기 연계 설정
+- [docs/pilot-operations-guide.md](docs/pilot-operations-guide.md) — 파일럿 운영 가이드
 - [docs/cutover-runbook.md](docs/cutover-runbook.md) — `:4020` 전환(Cutover) 및 롤백 절차
 - [services/README.md](services/README.md) — Rust 워크스페이스 상세 환경변수
 - [prototype/README.md](prototype/README.md) — 레퍼런스 프로토타입 실행 가이드
