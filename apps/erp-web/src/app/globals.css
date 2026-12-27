@@ -7,3 +7,18 @@ body {
   color: #0f172a;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Pretendard", sans-serif;
 }
+
+@media print {
+  header,
+  nav,
+  aside,
+  .no-print {
+    display: none !important;
+  }
+  body,
+  main {
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
