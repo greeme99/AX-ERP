@@ -40,7 +40,6 @@ pub fn routes() -> Router<AppState> {
 #[serde(rename_all = "camelCase")]
 struct FilterQuery {
     company_code: Option<String>,
-    period_key: Option<String>,
     doc_type: Option<String>,
     amount: Option<Decimal>,
 }

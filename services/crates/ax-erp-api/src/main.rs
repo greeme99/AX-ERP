@@ -10,6 +10,7 @@ mod production;
 mod quality;
 mod waves_bc;
 mod waves_efh;
+mod waves_ijl;
 
 use std::{collections::HashMap, net::SocketAddr, str::FromStr};
 
@@ -141,6 +142,7 @@ async fn main() {
         .merge(costing::routes())
         .merge(waves_bc::routes())
         .merge(waves_efh::routes())
+        .merge(waves_ijl::routes())
         .merge(dashboard::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 

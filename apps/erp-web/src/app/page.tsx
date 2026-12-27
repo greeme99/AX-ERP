@@ -39,6 +39,7 @@ import { consumePkceCallback, getStoredToken, setStoredToken, startPkceLogin } f
 import { ListReport } from "@/components/ListReport";
 import { SmartGrid } from "@/components/SmartGrid";
 import { TabbedObjectPage } from "@/components/TabbedObjectPage";
+import { PrintDocument, PrintDocType } from "@/components/PrintDocument";
 
 interface Paged<T> {
   items: T[];
@@ -143,6 +144,14 @@ export default function ErpShellPage() {
   const [subcontracts, setSubcontracts] = useState<any[]>([]);
   const [fxReval, setFxReval] = useState<any>(null);
   const [rbacRows, setRbacRows] = useState<any[]>([]);
+  const [threeWayMatches, setThreeWayMatches] = useState<any[]>([]);
+  const [batchJobs, setBatchJobs] = useState<any[]>([]);
+  const [profitability, setProfitability] = useState<any>(null);
+  const [copq, setCopq] = useState<any>(null);
+  const [icPairs, setIcPairs] = useState<any[]>([]);
+  const [recallLot, setRecallLot] = useState<string>("");
+  const [recallResult, setRecallResult] = useState<any>(null);
+  const [printDoc, setPrintDoc] = useState<{ type: PrintDocType; docNo: string; partnerName?: string; amount?: number; note?: string } | null>(null);
   const [soGrid, setSoGrid] = useState<Record<string, string>[]>([{ channel: "B2B_CRM", ref: "", qty: "1", price: "10000" }]);
   const [poGrid, setPoGrid] = useState<Record<string, string>[]>([{ poType: "GENERAL", qty: "1", price: "5000" }]);
   const [jeGrid, setJeGrid] = useState<Record<string, string>[]>([
@@ -256,13 +265,14 @@ export default function ErpShellPage() {
         setWarehousesRef(Array.isArray(wh) ? wh : []);
         setSubcontracts(Array.isArray(sc) ? sc : []);
       } else if (nextTab === "procurement") {
-        const [po, pr, ve, inv, vn, it] = await Promise.all([
+        const [po, pr, ve, inv, vn, it, twm] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/purchase-orders?page=1&size=50", {}, activeToken),
           erpFetch<any[]>("/api/v1/purchase-requests", {}, activeToken),
           erpFetch<any[]>("/api/v1/vendor-evaluations", {}, activeToken),
           erpFetch<any[]>("/api/v1/inventory", {}, activeToken),
           erpFetch<any[]>("/api/v1/vendors", {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
+          erpFetch<any[]>(`/api/v1/procurement/three-way-match?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
         ]);
         setPurchaseOrders(po.items ?? []);
         setPurchaseRequests(pr);
@@ -270,19 +280,22 @@ export default function ErpShellPage() {
         setInventoryRows(inv);
         setVendors(Array.isArray(vn) ? vn : (vn as any)?.items ?? []);
         setItemsRef(Array.isArray(it) ? it : []);
+        setThreeWayMatches(Array.isArray(twm) ? twm : []);
       } else if (nextTab === "quality") {
-        const [qi, ca, u, it] = await Promise.all([
+        const [qi, ca, u, it, cq] = await Promise.all([
           erpFetch<any[]>("/api/v1/quality/inspections", {}, activeToken),
           erpFetch<any[]>("/api/v1/quality/capa", {}, activeToken),
           erpFetch<any[]>("/api/v1/trace/udi", {}, activeToken),
           erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
+          erpFetch<any>("/api/v1/quality/copq", {}, activeToken).catch(() => null),
         ]);
         setInspections(qi);
         setCapas(ca);
         setUdis(u);
         setItemsRef(Array.isArray(it) ? it : []);
+        setCopq(cq);
       } else if (nextTab === "finance") {
-        const [tb, vat, fx, cr, ar, ap, cp, ctb, cv, it, prl, lh, wip, fxr] = await Promise.all([
+        const [tb, vat, fx, cr, ar, ap, cp, ctb, cv, it, prl, lh, wip, fxr, pft] = await Promise.all([
           erpFetch<any[]>("/api/v1/finance/trial-balance", {}, activeToken),
           erpFetch<any>("/api/v1/finance/vat-summary", {}, activeToken),
           erpFetch<any[]>("/api/v1/finance/exchange-rates", {}, activeToken),
@@ -297,6 +310,7 @@ export default function ErpShellPage() {
           erpFetch<any>("/api/v1/costing/labor-hours", {}, activeToken).catch(() => null),
           erpFetch<any[]>(`/api/v1/costing/wip?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
           erpFetch<any>("/api/v1/finance/fx-revaluation", {}, activeToken).catch(() => null),
+          erpFetch<any>("/api/v1/finance/profitability", {}, activeToken).catch(() => null),
         ]);
         setTrialBalance(tb);
         setVatSummary(vat);
@@ -312,8 +326,9 @@ export default function ErpShellPage() {
         setLaborHours(lh);
         setWipRows(Array.isArray(wip) ? wip : []);
         setFxReval(fxr);
+        setProfitability(pft);
       } else if (nextTab === "logistics") {
-        const [so, inv, rma, po, tr, it, wh] = await Promise.all([
+        const [so, inv, rma, po, tr, it, wh, ic] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/sales-orders?page=1&size=50", {}, activeToken),
           erpFetch<any[]>("/api/v1/inventory", {}, activeToken),
           erpFetch<any[]>("/api/v1/sales-returns", {}, activeToken),
@@ -321,6 +336,7 @@ export default function ErpShellPage() {
           erpFetch<any[]>(`/api/v1/logistics/transfers?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/warehouses", {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/logistics/intercompany", {}, activeToken).catch(() => []),
         ]);
         setSalesOrders(so.items ?? []);
         setInventoryRows(inv);
@@ -329,6 +345,7 @@ export default function ErpShellPage() {
         setTransfers(Array.isArray(tr) ? tr : []);
         setItemsRef(Array.isArray(it) ? it : []);
         setWarehousesRef(Array.isArray(wh) ? wh : []);
+        setIcPairs(Array.isArray(ic) ? ic : []);
       } else if (nextTab === "hr") {
         const [ap, snap, hr] = await Promise.all([
           erpFetch<any[]>(`/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`, {}, activeToken),
@@ -339,7 +356,7 @@ export default function ErpShellPage() {
         setMdmSnap(snap);
         setHrSummary(hr);
       } else if (nextTab === "system") {
-        const [ap, ob, ib, snap, it, wh, al, apl, rb] = await Promise.all([
+        const [ap, ob, ib, snap, it, wh, al, apl, rb, bj] = await Promise.all([
           erpFetch<any[]>(
             `/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`,
             {},
@@ -353,6 +370,7 @@ export default function ErpShellPage() {
           erpFetch<any[]>(`/api/v1/system/audit-logs?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/system/approval-lines", {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/system/rbac-matrix", {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/system/batch-jobs", {}, activeToken).catch(() => []),
         ]);
         setApprovals(ap);
         setOutbox(ob);
@@ -363,6 +381,7 @@ export default function ErpShellPage() {
         setAuditLogs(Array.isArray(al) ? al : []);
         setApprovalLines(Array.isArray(apl) ? apl : []);
         setRbacRows(Array.isArray(rb) ? rb : []);
+        setBatchJobs(Array.isArray(bj) ? bj : []);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -1305,7 +1324,7 @@ export default function ErpShellPage() {
                         {r.status === "ISSUED" && (
                           <button type="button" onClick={() => void runAction("송장 청구", `/api/v1/invoices`, { salesOrderId: r.id })} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">청구</button>
                         )}
-                        <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">거래명세서 인쇄</button>
+                        <button type="button" onClick={() => setPrintDoc({ type: "STATEMENT", docNo: r.orderNo, partnerName: r.companyCode, amount: 0 })} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">거래명세서 인쇄</button>
                       </div>
                     ),
                   },
@@ -1617,7 +1636,8 @@ export default function ErpShellPage() {
                   await loadTab("procurement");
                 }}
               />
-              <ListReport title="발주 목록 (MM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.poNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })} emptyMessage={emptyText} onExportCsv={() => downloadCsv("purchase-orders.csv", ["발주번호", "유형", "상태", "통화"], purchaseOrders.map((r) => [r.poNo, r.poType, r.status, r.currency]))} columns={[{ key: "no", header: "발주번호", render: (r) => r.poNo }, { key: "t", header: "유형", render: (r) => r.poType }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>{r.status === "DRAFT" && <button type="button" onClick={() => void runAction("발주 승인", `/api/v1/purchase-orders/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button>}<button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">발주서 인쇄</button></div> }]} />
+              <ListReport title="발주 목록 (MM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.poNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })} emptyMessage={emptyText} onExportCsv={() => downloadCsv("purchase-orders.csv", ["발주번호", "유형", "상태", "통화"], purchaseOrders.map((r) => [r.poNo, r.poType, r.status, r.currency]))} columns={[{ key: "no", header: "발주번호", render: (r) => r.poNo }, { key: "t", header: "유형", render: (r) => r.poType }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>{r.status === "DRAFT" && <button type="button" onClick={() => void runAction("발주 승인", `/api/v1/purchase-orders/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button>}<button type="button" onClick={() => setPrintDoc({ type: "PO", docNo: r.poNo, partnerName: r.companyCode, amount: 0 })} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">발주서 인쇄</button></div> }]} />
+              <ListReport title="3-Way Matching 대사 이력 (Wave I · 허용오차 ±2%)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(threeWayMatches)} rowKey={(r) => r.id} emptyMessage={token ? "실행된 3-Way Match 건이 없습니다." : emptyText} columns={[{ key: "po", header: "PO번호", render: (r) => r.poNo }, { key: "q", header: "수량차이%", align: "right", render: (r) => r.qtyDiffPct }, { key: "p", header: "단가차이%", align: "right", render: (r) => r.priceDiffPct }, { key: "st", header: "판정", render: (r) => r.status }]} />
             </div>
           )}
           {!selectedObj && tab === "procurement" && subKey === "pr" && (
@@ -1731,7 +1751,15 @@ export default function ErpShellPage() {
 
           {/* 5. 품질·규제 */}
           {!selectedObj && tab === "quality" && subKey === "inspections" && (
-            <ListReport title="품질 검사 (QM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inspections)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.inspectionNo, docStatus: r.verdict, data: r })} emptyMessage={emptyText} columns={[{ key: "no", header: "검사번호", render: (r) => r.inspectionNo }, { key: "t", header: "유형", render: (r) => r.inspectionType }, { key: "v", header: "판정", render: (r) => r.verdict }, { key: "s", header: "출처", render: (r) => r.source }]} />
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">예방비용 (COPQ · QM-015)</div><div className="mt-1 text-lg font-bold tabular-nums">{Number(copq?.preventionCost ?? 0).toLocaleString("ko-KR")}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">평가비용 (검사)</div><div className="mt-1 text-lg font-bold tabular-nums">{Number(copq?.appraisalCost ?? 0).toLocaleString("ko-KR")}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">실패비용 (FAIL/HOLD)</div><div className="mt-1 text-lg font-bold tabular-nums text-red-600">{Number(copq?.failureCost ?? 0).toLocaleString("ko-KR")}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">총 품질비용 (COPQ)</div><div className="mt-1 text-lg font-bold tabular-nums text-tabactive">{Number(copq?.totalCopq ?? 0).toLocaleString("ko-KR")}</div></div>
+              </div>
+              <ListReport title="품질 검사 (QM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inspections)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.inspectionNo, docStatus: r.verdict, data: r })} emptyMessage={emptyText} columns={[{ key: "no", header: "검사번호", render: (r) => r.inspectionNo }, { key: "t", header: "유형", render: (r) => r.inspectionType }, { key: "v", header: "판정", render: (r) => r.verdict }, { key: "s", header: "출처", render: (r) => r.source }]} />
+            </div>
           )}
           {!selectedObj && tab === "quality" && subKey === "capa" && (
             <div className="space-y-3">
@@ -1859,6 +1887,11 @@ export default function ErpShellPage() {
                 <input type="number" placeholder="실제수량" value={formState.costActQty || "105"} onChange={(e) => setFormState((s) => ({ ...s, costActQty: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
                 <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">원가 실행</button>
               </form>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">공헌이익 (FI-018 · Wave J)</div><div className="mt-1 text-xl font-bold tabular-nums">{Number(profitability?.contributionMargin ?? 0).toLocaleString("ko-KR")}</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">공헌이익률 (%)</div><div className="mt-1 text-xl font-bold tabular-nums text-tabactive">{profitability?.marginPct ?? 0}%</div></div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">누적 매출 / 변동원가</div><div className="mt-1 text-sm font-bold tabular-nums">{Number(profitability?.revenue ?? 0).toLocaleString("ko-KR")} / {Number(profitability?.variableCost ?? 0).toLocaleString("ko-KR")}</div></div>
+              </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">실투입 추정 작업시간 (Wave F)</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.laborHours ?? 0} hr</div></div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">집계 생산실적 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.resultCount ?? 0}건</div></div>
@@ -2016,7 +2049,16 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "system" && subKey === "outbox" && (
-            <ListReport title="Outbox / DLQ 모니터 (SY-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(outbox?.items ?? [])} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "t", header: "이벤트", render: (r) => r.type }, { key: "a", header: "시도", align: "right", render: (r) => r.attempts }, { key: "st", header: "상태", render: (r) => r.archivedAt ? "DLQ" : r.publishedAt ? "PUBLISHED" : "PENDING" }, { key: "act", header: "재처리", render: (r) => r.archivedAt ? <button type="button" onClick={() => void runAction("DLQ 재처리", `/api/v1/if-monitor/outbox/${r.id}/retry`)} className="rounded bg-amber-500 px-2 py-1 text-[11px] text-white">재처리</button> : null }]} />
+            <div className="space-y-4">
+              <ListReport title="Outbox / DLQ 모니터 (SY-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(outbox?.items ?? [])} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "t", header: "이벤트", render: (r) => r.type }, { key: "a", header: "시도", align: "right", render: (r) => r.attempts }, { key: "st", header: "상태", render: (r) => r.archivedAt ? "DLQ" : r.publishedAt ? "PUBLISHED" : "PENDING" }, { key: "act", header: "재처리", render: (r) => r.archivedAt ? <button type="button" onClick={() => void runAction("DLQ 재처리", `/api/v1/if-monitor/outbox/${r.id}/retry`)} className="rounded bg-amber-500 px-2 py-1 text-[11px] text-white">재처리</button> : null }]} />
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-bold">배치·스케줄 모니터 (Wave I · SM37)</span>
+                  <button type="button" disabled={!token} onClick={() => void runAction("배치 실행", "/api/v1/system/batch-jobs", { companyCode, jobName: "MRP_NIGHTLY" })} className="rounded bg-tabactive px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-50">MRP 배치 수동 실행</button>
+                </div>
+                <ListReport title="배치 실행 이력" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(batchJobs)} rowKey={(r) => r.id} emptyMessage={token ? "실행된 배치가 없습니다." : emptyText} columns={[{ key: "j", header: "작업명", render: (r) => r.jobName }, { key: "st", header: "상태", render: (r) => r.status }, { key: "s", header: "요약", render: (r) => r.summary ?? "-" }, { key: "t", header: "시작시각", render: (r) => r.startedAt }]} />
+              </div>
+            </div>
           )}
           {!selectedObj && tab === "system" && subKey === "inbox" && (
             <ListReport title="Inbox 소비 이력 (SY-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inbox?.items ?? [])} rowKey={(r) => r.eventId} emptyMessage={emptyText} columns={[{ key: "id", header: "Event ID", render: (r) => r.eventId }, { key: "t", header: "유형", render: (r) => r.type }, { key: "at", header: "처리시각", render: (r) => r.processedAt }]} />
@@ -2327,6 +2369,20 @@ export default function ErpShellPage() {
                   <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">이전오더 등록</button>
                 </form>
                 <ListReport
+                  title="내부거래 SO/PO 페어링 (Wave L · Intercompany)"
+                  filterText={filterText}
+                  onFilterChange={setFilterText}
+                  rows={byFilter(icPairs)}
+                  rowKey={(r) => r.id}
+                  emptyMessage={token ? "등록된 내부거래 페어가 없습니다." : emptyText}
+                  columns={[
+                    { key: "no", header: "페어번호", render: (r) => r.pairNo },
+                    { key: "s", header: "매출→매입", render: (r) => `${r.sellerCompanyCode} → ${r.buyerCompanyCode}` },
+                    { key: "q", header: "수량", align: "right", render: (r) => r.qty },
+                    { key: "st", header: "상태", render: (r) => r.status },
+                  ]}
+                />
+                <ListReport
                   title="해외·거점 이전오더 (LE-002 · In-transit)"
                   filterText={filterText}
                   onFilterChange={setFilterText}
@@ -2454,6 +2510,32 @@ export default function ErpShellPage() {
                   { key: "ck", header: "하위 키", render: (r) => r.childKey ?? "-" },
                 ]}
               />
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!token || !recallLot.trim()) return;
+                  erpFetch<any>("/api/v1/quality/recall-simulate", { method: "POST", body: JSON.stringify({ lotNo: recallLot.trim() }) }, token)
+                    .then((res) => setRecallResult(res))
+                    .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                }}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm"
+              >
+                <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-xs font-bold text-amber-800">QM-012</span>
+                <input
+                  value={recallLot}
+                  onChange={(e) => setRecallLot(e.target.value)}
+                  placeholder="리콜 시뮬레이션 LOT 번호 (예: DEMO-LOT-000001)"
+                  className="min-w-[240px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                />
+                <button type="submit" disabled={!token} className="rounded-lg bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+                  리콜 시뮬레이션 실행
+                </button>
+              </form>
+              {recallResult && (
+                <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-sm">
+                  <strong>{recallResult.lotNo}</strong> 영향 검사 <strong>{recallResult.impactedInspections?.length ?? 0}건</strong> · 계보 링크 <strong>{recallResult.genealogyLinks?.length ?? 0}건</strong>
+                </div>
+              )}
             </div>
           )}
 
@@ -2698,6 +2780,18 @@ export default function ErpShellPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Wave K 정형 A4 출력 모달 */}
+      {printDoc && (
+        <PrintDocument
+          type={printDoc.type}
+          docNo={printDoc.docNo}
+          partnerName={printDoc.partnerName}
+          amount={printDoc.amount}
+          note={printDoc.note}
+          onClose={() => setPrintDoc(null)}
+        />
       )}
 
       {/* T-Code 검색 모달 (Ctrl+K) */}

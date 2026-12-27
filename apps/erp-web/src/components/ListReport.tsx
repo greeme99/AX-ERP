@@ -51,8 +51,24 @@ export function ListReport<T>({
             value={filterText}
             onChange={(e) => onFilterChange(e.target.value)}
             placeholder="검색어 필터..."
-            className="w-48 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-tabactive focus:outline-none"
+            className="w-44 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-tabactive focus:outline-none"
           />
+          <button
+            type="button"
+            title="현재 필터 프리셋 저장/불러오기"
+            onClick={() => {
+              const key = `ax_erp_preset_${title}`;
+              if (filterText.trim()) {
+                localStorage.setItem(key, filterText.trim());
+              } else {
+                const saved = localStorage.getItem(key);
+                if (saved) onFilterChange(saved);
+              }
+            }}
+            className="no-print rounded-lg border border-slate-300 px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            프리셋
+          </button>
           {onExportCsv && (
             <button
               type="button"
