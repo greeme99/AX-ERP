@@ -140,6 +140,11 @@ import {
   ProcurementSpendSummaryPanel,
 } from "@/components/Batch8GapPanels";
 import {
+  SopPeriodSummaryPanel,
+  SubcontractSummaryPanel,
+  UdiRegulatorySummaryPanel,
+} from "@/components/Batch9GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1845,6 +1850,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "production" && subKey === "sop" && (
             <div className="space-y-4">
+              <SopPeriodSummaryPanel token={token} companyCode={companyCode} />
               <SopAccuracyPanel token={token} companyCode={companyCode} itemsRef={itemsRef} />
               <ListReport
                 title="SCM 수요/공급계획 (PP-004 · MD61)"
@@ -2115,6 +2121,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "quality" && subKey === "udi" && (
             <div className="space-y-4">
+              <UdiRegulatorySummaryPanel token={token} companyCode={companyCode} />
               <UdiCompliancePanel token={token} companyCode={companyCode} />
               <UdiLabelsPanel token={token} companyCode={companyCode} />
               <ListReport title="UDI 메타 (QM-003 · MFDS)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(udis)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "a", header: "규제기관", render: (r) => r.authority }, { key: "d", header: "UDI-DI", render: (r) => r.udiDi }, { key: "s", header: "시리얼", render: (r) => r.serialNo ?? "-" }]} />
@@ -2640,12 +2647,15 @@ export default function ErpShellPage() {
             <ListReport title="출하·송장 (SD-008 · VF01)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesOrders.filter((r) => ["CONFIRMED", "PARTIALLY_ISSUED", "ISSUED", "SHIPPED"].includes(r.status)))} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "수주번호", render: (r) => r.orderNo }, { key: "ch", header: "채널", render: (r) => r.channel ?? "B2B_CRM" }, { key: "st", header: "출하상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div className="flex gap-1">{r.status === "ISSUED" && <button type="button" onClick={() => void runAction("송장 청구", `/api/v1/invoices`, { salesOrderId: r.id })} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">청구</button>}<button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700">거래명세서 인쇄</button></div> }]} />
           )}
           {!selectedObj && tab === "production" && subKey === "subcontract" && (
-            <SubcontractLifecyclePanel
-              token={token}
-              companyCode={companyCode}
-              subcontracts={subcontracts}
-              onReload={() => void loadTab("production")}
-            />
+            <div className="space-y-4">
+              <SubcontractSummaryPanel token={token} companyCode={companyCode} />
+              <SubcontractLifecyclePanel
+                token={token}
+                companyCode={companyCode}
+                subcontracts={subcontracts}
+                onReload={() => void loadTab("production")}
+              />
+            </div>
           )}
           {!selectedObj && tab === "production" && ["forecast", "mps", "mes"].includes(subKey) && (
             <div className="space-y-4">
