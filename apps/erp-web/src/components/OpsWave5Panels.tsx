@@ -180,13 +180,19 @@ export function AuditLogSearchPanel({
       {detail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setDetail(null)}>
           <div className="max-h-[80vh] w-full max-w-2xl overflow-auto rounded-2xl bg-white p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-2 flex items-center justify-between">
               <h4 className="text-sm font-bold text-slate-900">
                 감사로그 상세 · {detail.tableName} ({detail.action})
               </h4>
               <button type="button" onClick={() => setDetail(null)} className="rounded bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200">
                 닫기
               </button>
+            </div>
+            <div className="mb-3 rounded bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+              법인: <b>{detail.companyCode ?? "-"}</b> · 공장: <b>{detail.plantCode ?? "-"}</b> · 대상키:{" "}
+              <span className="font-mono">{detail.pkValue ?? "-"}</span> · 실행자:{" "}
+              <span className="font-mono">{detail.actorSub ?? "-"}</span> · 시각:{" "}
+              {String(detail.createdAt ?? "").slice(0, 19).replace("T", " ")}
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <div>

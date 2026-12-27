@@ -42,6 +42,7 @@
 ## 3. 운영 트러블슈팅 FAQ
 - **장시간 유휴 후 HTTP 401 발생 시**: `apps/erp-web/src/lib/api.ts`가 `refreshAccessToken()`으로 자동 갱신 및 1회 재시도하며, 리프레시 토큰까지 만료된 경우 우측 상단 `SSO 로그인`을 다시 클릭한다.
 - **`SSO 로그인` 시 `Invalid parameter: redirect_uri` 발생 시**: `./scripts/ops_sso_check.sh`를 실행해 Keycloak `ax-platform-web`의 `redirectUris`/`webOrigins`에 `:5184`가 포함되어 있는지 확인한다.
+- **`kcadm` 세션 만료 시**: 컨테이너 내부 Keycloak은 `:8081` 포트이므로 `kcadm.sh config credentials --server http://127.0.0.1:8081 ...`로 재로그인한다(`ops_sso_check.sh`에 반영됨).
 - **Outbox DLQ 적체 확인/복구**: `시스템 > 감사로그`의 `Outbox DLQ 개별 이벤트 운영 콘솔`에서 `상세`(payload 확인) 후 단건/선택 재발행 또는 폐기를 수행한다.
 - **운영 스크립트 일괄 점검**: `./scripts/ops_daily_all.sh` (`selftest` + `check` + `sso` + `backup` + `restore_test` + `cleanup` + JSON 리포트).
 

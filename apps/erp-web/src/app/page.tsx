@@ -2136,6 +2136,15 @@ export default function ErpShellPage() {
               </div>
               <ScrapAlertPanel token={token} companyCode={companyCode} plantCode={plantCode} />
               <MissingStdCostPanel token={token} companyCode={companyCode} periodKey={period} />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  ↑ 맨 위로
+                </button>
+              </div>
               <EquipmentAllocPanel token={token} />
               <CostCloseVerifyPanel token={token} companyCode={companyCode} periodKey={period} />
               <BudgetControlPanel token={token} companyCode={companyCode} periodKey={period} />

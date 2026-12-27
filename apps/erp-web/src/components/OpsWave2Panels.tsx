@@ -432,7 +432,14 @@ export function CostAnomalyPanel({
     <div id="fin-cost-anomaly" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          원가 · 수익성 이상 징후 탐지 (Ops Wave 2·6·19)
+          원가 · 수익성 이상 징후 탐지 (Ops Wave 2·6·19·22)
+          <span
+            className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+              rows.length > 0 ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {rows.length}건
+          </span>
         </h3>
         <div className="flex items-center gap-2 text-xs">
           <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-600">
