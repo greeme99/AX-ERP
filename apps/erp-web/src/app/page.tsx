@@ -100,6 +100,11 @@ import {
   TaxSeedButton,
 } from "@/components/WaveAWAZPanels";
 import {
+  CustomsDeclarationPanel,
+  PriceConditionPanel,
+  ProcurementAnalyticsPanel,
+} from "@/components/Batch1GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1591,7 +1596,10 @@ export default function ErpShellPage() {
             <ListReport title="반품 목록 (SD-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "q", header: "수량", align: "right", render: (r) => r.quantity }, { key: "st", header: "상태", render: (r) => r.status }]} />
           )}
           {!selectedObj && tab === "sales" && subKey === "prices" && (
-            <ListReport title="가격정책 (SD-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(pricePolicies)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "p", header: "단가", align: "right", render: (r) => r.unitPrice }, { key: "c", header: "통화", render: (r) => r.currency }]} />
+            <div className="space-y-4">
+              <PriceConditionPanel token={token} companyCode={companyCode} pricePolicies={pricePolicies} itemsRef={itemsRef} customers={customers} />
+              <ListReport title="가격정책 (SD-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(pricePolicies)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "p", header: "단가", align: "right", render: (r) => r.unitPrice }, { key: "c", header: "통화", render: (r) => r.currency }]} />
+            </div>
           )}
           {!selectedObj && tab === "sales" && subKey === "contracts" && (
             <ListReport
@@ -1968,39 +1976,45 @@ export default function ErpShellPage() {
             />
           )}
           {!selectedObj && tab === "procurement" && subKey === "customs" && (
-            <ListReport
-              title="수입 통관관리 (MM-007 · VX01)"
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(purchaseOrders.filter((r) => (r.currency ?? "KRW") !== "KRW" || r.poType === "IMPORT"))}
-              rowKey={(r) => r.id}
-              emptyMessage={token ? "수입/외화 발주 건이 없습니다." : emptyText}
-              columns={[
-                { key: "no", header: "PO번호", render: (r) => r.poNo },
-                { key: "c", header: "결제통화", render: (r) => r.currency },
-                { key: "t", header: "유형", render: (r) => r.poType },
-                { key: "st", header: "통관/발주상태", render: (r) => r.status },
-              ]}
-            />
+            <div className="space-y-4">
+              <CustomsDeclarationPanel token={token} companyCode={companyCode} purchaseOrders={purchaseOrders} />
+              <ListReport
+                title="수입 통관관리 (MM-007 · VX01)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(purchaseOrders.filter((r) => (r.currency ?? "KRW") !== "KRW" || r.poType === "IMPORT"))}
+                rowKey={(r) => r.id}
+                emptyMessage={token ? "수입/외화 발주 건이 없습니다." : emptyText}
+                columns={[
+                  { key: "no", header: "PO번호", render: (r) => r.poNo },
+                  { key: "c", header: "결제통화", render: (r) => r.currency },
+                  { key: "t", header: "유형", render: (r) => r.poType },
+                  { key: "st", header: "통관/발주상태", render: (r) => r.status },
+                ]}
+              />
+            </div>
           )}
           {!selectedObj && tab === "procurement" && subKey === "analytics" && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="text-xs text-slate-500">발주(PO) 건수</div>
-                <div className="mt-1 text-2xl font-bold tabular-nums">{purchaseOrders.length}건</div>
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">발주(PO) 건수</div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums">{purchaseOrders.length}건</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">구매요청(PR) 건수</div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums">{purchaseRequests.length}건</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">재고 품목·창고 행</div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums">{inventoryRows.length}건</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">공급업체 평가 건수</div>
+                  <div className="mt-1 text-2xl font-bold tabular-nums">{vendorEvals.length}건</div>
+                </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="text-xs text-slate-500">구매요청(PR) 건수</div>
-                <div className="mt-1 text-2xl font-bold tabular-nums">{purchaseRequests.length}건</div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="text-xs text-slate-500">재고 품목·창고 행</div>
-                <div className="mt-1 text-2xl font-bold tabular-nums">{inventoryRows.length}건</div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="text-xs text-slate-500">공급업체 평가 건수</div>
-                <div className="mt-1 text-2xl font-bold tabular-nums">{vendorEvals.length}건</div>
-              </div>
+              <ProcurementAnalyticsPanel token={token} companyCode={companyCode} />
             </div>
           )}
 

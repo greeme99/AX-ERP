@@ -30,6 +30,7 @@ mod ops_wave7;
 mod ops_wave8;
 mod ops_wave10;
 mod ops_wave11;
+mod batch1_gap;
 mod waves_awaz;
 mod waves_yab;
 
@@ -184,6 +185,7 @@ async fn main() {
         .merge(ops_wave8::routes())
         .merge(ops_wave10::routes())
         .merge(ops_wave11::routes())
+        .merge(batch1_gap::routes())
         .merge(dashboard::routes())
         .merge(shipment_reservation::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
