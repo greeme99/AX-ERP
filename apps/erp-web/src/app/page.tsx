@@ -130,6 +130,8 @@ export default function ErpShellPage() {
   const [bomItemA, setBomItemA] = useState<string>("");
   const [bomTreeA, setBomTreeA] = useState<any[]>([]);
   const [hrSummary, setHrSummary] = useState<{ employees: any[]; departments: any[] }>({ employees: [], departments: [] });
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [closedPeriods, setClosedPeriods] = useState<any[]>([]);
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
   const [salesReturns, setSalesReturns] = useState<any[]>([]);
   const [pricePolicies, setPricePolicies] = useState<any[]>([]);
@@ -261,13 +263,14 @@ export default function ErpShellPage() {
         setUdis(u);
         setItemsRef(Array.isArray(it) ? it : []);
       } else if (nextTab === "finance") {
-        const [tb, vat, fx, cr, ar, ap] = await Promise.all([
+        const [tb, vat, fx, cr, ar, ap, cp] = await Promise.all([
           erpFetch<any[]>("/api/v1/finance/trial-balance", {}, activeToken),
           erpFetch<any>("/api/v1/finance/vat-summary", {}, activeToken),
           erpFetch<any[]>("/api/v1/finance/exchange-rates", {}, activeToken),
           erpFetch<any[]>("/api/v1/costing/runs", {}, activeToken),
           erpFetch<any[]>("/api/v1/finance/ar", {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/finance/ap", {}, activeToken).catch(() => []),
+          erpFetch<any[]>(`/api/v1/finance/periods?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
         ]);
         setTrialBalance(tb);
         setVatSummary(vat);
@@ -275,6 +278,7 @@ export default function ErpShellPage() {
         setCostRuns(cr);
         setArEntries(Array.isArray(ar) ? ar : []);
         setApEntries(Array.isArray(ap) ? ap : []);
+        setClosedPeriods(Array.isArray(cp) ? cp : []);
       } else if (nextTab === "logistics") {
         const [so, inv, rma, po] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/sales-orders?page=1&size=50", {}, activeToken),
@@ -296,7 +300,7 @@ export default function ErpShellPage() {
         setMdmSnap(snap);
         setHrSummary(hr);
       } else if (nextTab === "system") {
-        const [ap, ob, ib, snap, it, wh] = await Promise.all([
+        const [ap, ob, ib, snap, it, wh, al] = await Promise.all([
           erpFetch<any[]>(
             `/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`,
             {},
@@ -307,6 +311,7 @@ export default function ErpShellPage() {
           erpFetch<any>("/api/v1/mdm/snapshot", {}, activeToken),
           erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/warehouses", {}, activeToken).catch(() => []),
+          erpFetch<any[]>(`/api/v1/system/audit-logs?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
         ]);
         setApprovals(ap);
         setOutbox(ob);
@@ -314,6 +319,7 @@ export default function ErpShellPage() {
         setMdmSnap(snap);
         setItemsRef(Array.isArray(it) ? it : []);
         setWarehousesRef(Array.isArray(wh) ? wh : []);
+        setAuditLogs(Array.isArray(al) ? al : []);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -1732,21 +1738,48 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "closing" && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="text-xs text-slate-500">결산 대상 회계기간</div>
-                <div className="mt-1 text-xl font-bold">{period}</div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="text-xs text-slate-500">시산표 계정 수</div>
-                <div className="mt-1 text-xl font-bold tabular-nums">{trialBalance.length}개</div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <div className="text-xs text-slate-500">미결 AR / AP</div>
-                <div className="mt-1 text-xl font-bold tabular-nums">
-                  {arEntries.filter((r) => r.status === "OPEN").length} / {apEntries.filter((r) => r.status === "OPEN").length}건
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">결산 대상 회계기간</div>
+                  <div className="mt-1 text-xl font-bold">{period}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">시산표 계정 수</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">{trialBalance.length}개</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">미결 AR / AP</div>
+                  <div className="mt-1 text-xl font-bold tabular-nums">
+                    {arEntries.filter((r) => r.status === "OPEN").length} / {apEntries.filter((r) => r.status === "OPEN").length}건
+                  </div>
+                </div>
+                <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">기간 잠금 (Hard Lock)</div>
+                  <button
+                    type="button"
+                    disabled={!token || closedPeriods.some((c) => c.companyCode === companyCode && c.periodKey === period)}
+                    onClick={() => void runAction("월말마감 잠금", `/api/v1/finance/periods/${period}/close`, { companyCode })}
+                    className="mt-2 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white disabled:bg-slate-300"
+                  >
+                    {closedPeriods.some((c) => c.companyCode === companyCode && c.periodKey === period) ? `${period} 마감 완료` : `${period} 마감 잠금`}
+                  </button>
                 </div>
               </div>
+              <ListReport
+                title="월말마감 이력 (FI-007 · OB52)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(closedPeriods)}
+                rowKey={(r) => r.id}
+                emptyMessage={token ? "아직 마감 잠금된 회계기간이 없습니다." : emptyText}
+                columns={[
+                  { key: "cc", header: "법인", render: (r) => r.companyCode },
+                  { key: "p", header: "회계기간", render: (r) => r.periodKey },
+                  { key: "by", header: "마감자", render: (r) => r.closedBy ?? "-" },
+                  { key: "at", header: "마감일시", render: (r) => r.closedAt },
+                ]}
+              />
             </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "statements" && (
@@ -2055,19 +2088,39 @@ export default function ErpShellPage() {
             )
           )}
           {!selectedObj && tab === "system" && ["roles", "codes", "audit"].includes(subKey) && (
-            <ListReport
-              title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(subKey === "audit" ? (inbox?.items ?? []) : approvals)}
-              rowKey={(r) => r.id ?? r.eventId}
-              emptyMessage={emptyText}
-              columns={
-                subKey === "audit"
-                  ? [{ key: "id", header: "Event ID", render: (r) => r.eventId }, { key: "t", header: "유형", render: (r) => r.type }, { key: "at", header: "처리시각", render: (r) => r.processedAt }]
-                  : [{ key: "no", header: "결재/문서번호", render: (r) => r.approvalNo }, { key: "d", header: "유형", render: (r) => r.docType }, { key: "st", header: "상태", render: (r) => r.status }]
-              }
-            />
+            subKey === "audit" ? (
+              <ListReport
+                title="감사로그 (SY-007 · before/after 추적)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(auditLogs)}
+                rowKey={(r) => r.id}
+                onSelectRow={(r) => setSelectedObj({ title: `${r.tableName} · ${r.action}`, docStatus: r.action, data: r })}
+                emptyMessage={token ? "기록된 감사로그가 없습니다." : emptyText}
+                onExportCsv={() => downloadCsv("audit-logs.csv", ["테이블", "액션", "대상키", "실행자", "시각"], auditLogs.map((r) => [r.tableName, r.action, r.pkValue, r.actorSub ?? "", r.createdAt]))}
+                columns={[
+                  { key: "t", header: "테이블", render: (r) => r.tableName },
+                  { key: "a", header: "액션", render: (r) => r.action },
+                  { key: "k", header: "대상키", render: (r) => r.pkValue },
+                  { key: "u", header: "실행자", render: (r) => r.actorSub ?? "-" },
+                  { key: "at", header: "시각", render: (r) => r.createdAt },
+                ]}
+              />
+            ) : (
+              <ListReport
+                title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(approvals)}
+                rowKey={(r) => r.id}
+                emptyMessage={emptyText}
+                columns={[
+                  { key: "no", header: "결재/문서번호", render: (r) => r.approvalNo },
+                  { key: "d", header: "유형", render: (r) => r.docType },
+                  { key: "st", header: "상태", render: (r) => r.status },
+                ]}
+              />
+            )
           )}
           {/* QM-011 추적성 조회(Genealogy) 실기능 */}
           {!selectedObj && tab === "quality" && subKey === "audittrail" && (

@@ -49,6 +49,9 @@ pub fn routes() -> Router<AppState> {
         .route("/items", get(list_items))
         .route("/warehouses", get(list_warehouses))
         .route("/hr/summary", get(hr_summary))
+        .route("/system/audit-logs", get(list_audit_logs))
+        .route("/finance/periods", get(list_fiscal_periods))
+        .route("/finance/periods/:period_key/close", post(close_fiscal_period))
 }
 
 async fn list_approvals(
@@ -537,5 +540,196 @@ async fn hr_summary(State(state): State<AppState>) -> Result<Json<Value>, AppErr
         "departments": depts.into_iter().map(|(dept_code, dept_name, parent_dept_code, headcount, is_active)| {
             json!({ "deptCode": dept_code, "deptName": dept_name, "parentDeptCode": parent_dept_code, "headcount": headcount, "isActive": is_active })
         }).collect::<Vec<_>>(),
+    })))
+}
+
+// --- Wave A (SAP Data Integrity): Audit Log & Fiscal Period Hard Lock ---
+
+#[allow(clippy::too_many_arguments)]
+pub async fn write_audit_log(
+    pool: &sqlx::PgPool,
+    company_code: &str,
+    plant_code: &str,
+    table_name: &str,
+    pk_value: &str,
+    action: &str,
+    before_json: Option<Value>,
+    after_json: Option<Value>,
+    actor_sub: Option<&str>,
+) {
+    let _ = sqlx::query(
+        r#"
+        INSERT INTO erp.audit_logs
+            (id, company_code, plant_code, table_name, pk_value, action, before_json, after_json, actor_sub)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        "#,
+    )
+    .bind(Uuid::now_v7())
+    .bind(company_code)
+    .bind(plant_code)
+    .bind(table_name)
+    .bind(pk_value)
+    .bind(action)
+    .bind(before_json)
+    .bind(after_json)
+    .bind(actor_sub)
+    .execute(pool)
+    .await;
+}
+
+pub async fn ensure_period_open(
+    pool: &sqlx::PgPool,
+    company_code: &str,
+    period_key: &str,
+) -> Result<(), AppError> {
+    let closed: Option<(Uuid,)> = sqlx::query_as(
+        "SELECT id FROM erp.fiscal_period_closes WHERE company_code = $1 AND period_key = $2 LIMIT 1",
+    )
+    .bind(company_code)
+    .bind(period_key)
+    .fetch_optional(pool)
+    .await?;
+    if closed.is_some() {
+        return Err(AppError::conflict(
+            "Fiscal Period Closed",
+            format!("{company_code} 법인의 {period_key} 기간은 마감 잠금 상태입니다. 역분개 또는 조정 전표로 처리하세요."),
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuditLogQuery {
+    company_code: Option<String>,
+    table_name: Option<String>,
+}
+
+async fn list_audit_logs(
+    State(state): State<AppState>,
+    Query(q): Query<AuditLogQuery>,
+) -> Result<Json<Value>, AppError> {
+    let cc = q.company_code.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let tn = q.table_name.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let rows: Vec<(Uuid, String, String, String, String, String, Option<Value>, Option<Value>, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+        r#"
+        SELECT id, company_code, plant_code, table_name, pk_value, action, before_json, after_json, actor_sub, created_at
+        FROM erp.audit_logs
+        WHERE ($1::text IS NULL OR company_code = $1)
+          AND ($2::text IS NULL OR table_name = $2)
+        ORDER BY created_at DESC
+        LIMIT 200
+        "#,
+    )
+    .bind(cc)
+    .bind(tn)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, company_code, plant_code, table_name, pk_value, action, before_json, after_json, actor_sub, created_at)| {
+            json!({
+                "id": id,
+                "companyCode": company_code,
+                "plantCode": plant_code,
+                "tableName": table_name,
+                "pkValue": pk_value,
+                "action": action,
+                "beforeJson": before_json,
+                "afterJson": after_json,
+                "actorSub": actor_sub,
+                "createdAt": created_at,
+            })
+        })
+        .collect();
+    Ok(Json(json!(items)))
+}
+
+async fn list_fiscal_periods(
+    State(state): State<AppState>,
+    Query(q): Query<ContextQuery>,
+) -> Result<Json<Value>, AppError> {
+    let cc = q.company_code.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let rows: Vec<(Uuid, String, String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+        r#"
+        SELECT id, company_code, period_key, closed_by, closed_at
+        FROM erp.fiscal_period_closes
+        WHERE ($1::text IS NULL OR company_code = $1)
+        ORDER BY period_key DESC
+        LIMIT 60
+        "#,
+    )
+    .bind(cc)
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, company_code, period_key, closed_by, closed_at)| {
+            json!({
+                "id": id,
+                "companyCode": company_code,
+                "periodKey": period_key,
+                "closedBy": closed_by,
+                "closedAt": closed_at,
+            })
+        })
+        .collect();
+    Ok(Json(json!(items)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClosePeriodBody {
+    company_code: Option<String>,
+}
+
+async fn close_fiscal_period(
+    State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
+    Path(period_key): Path<String>,
+    body: Option<Json<ClosePeriodBody>>,
+) -> Result<Json<Value>, AppError> {
+    let company_code = body
+        .and_then(|Json(b)| b.company_code)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "AX".to_string());
+    ensure_period_open(&state.pool, &company_code, &period_key).await?;
+    let actor_sub = actor.as_ref().map(|Extension(a)| a.actor_id.as_str()).unwrap_or("system");
+    let id = Uuid::now_v7();
+    let row: (Uuid, String, String, Option<String>, DateTime<Utc>) = sqlx::query_as(
+        r#"
+        INSERT INTO erp.fiscal_period_closes (id, company_code, period_key, closed_by)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, company_code, period_key, closed_by, closed_at
+        "#,
+    )
+    .bind(id)
+    .bind(&company_code)
+    .bind(&period_key)
+    .bind(actor_sub)
+    .fetch_one(&state.pool)
+    .await?;
+
+    let after = json!({ "companyCode": row.1, "periodKey": row.2, "closedBy": row.3, "closedAt": row.4 });
+    write_audit_log(
+        &state.pool,
+        &company_code,
+        "P01",
+        "fiscal_period_closes",
+        &format!("{}:{}", company_code, period_key),
+        "CLOSE_PERIOD",
+        None,
+        Some(after.clone()),
+        Some(actor_sub),
+    )
+    .await;
+
+    Ok(Json(json!({
+        "id": row.0,
+        "companyCode": row.1,
+        "periodKey": row.2,
+        "closedBy": row.3,
+        "closedAt": row.4,
     })))
 }

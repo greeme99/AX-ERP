@@ -340,6 +340,7 @@ pub async fn record_issue_fifo_lots(
 
 async fn adjust_inventory(
     State(state): State<AppState>,
+    actor: Option<Extension<Actor>>,
     Json(dto): Json<AdjustInventoryDto>,
 ) -> Result<Json<InventoryItem>, AppError> {
     if dto.qty_delta == Decimal::ZERO {
@@ -360,6 +361,8 @@ async fn adjust_inventory(
     }
     let company_code = dto.company_code.unwrap_or_else(|| "AX".to_string());
     let plant_code = dto.plant_code.unwrap_or_else(|| "P01".to_string());
+    let period_key = chrono::Utc::now().format("%Y-%m").to_string();
+    crate::platform_ext::ensure_period_open(&state.pool, &company_code, &period_key).await?;
     let tx_id = Uuid::now_v7();
 
     let mut tx = state.pool.begin().await?;
@@ -396,5 +399,23 @@ async fn adjust_inventory(
     .await?;
 
     tx.commit().await?;
+    let actor_sub = actor.as_ref().map(|Extension(a)| a.actor_id.as_str());
+    crate::platform_ext::write_audit_log(
+        &state.pool,
+        &company_code,
+        &plant_code,
+        "inventory_tx",
+        &tx_id.to_string(),
+        &tx_type,
+        None,
+        Some(serde_json::json!({
+            "warehouseCode": dto.warehouse_code,
+            "itemId": dto.item_id,
+            "qtyDelta": dto.qty_delta,
+            "qtyOnHand": item.qty_on_hand,
+        })),
+        actor_sub,
+    )
+    .await;
     Ok(Json(item))
 }
