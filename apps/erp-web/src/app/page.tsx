@@ -40,6 +40,15 @@ import { ListReport } from "@/components/ListReport";
 import { SmartGrid } from "@/components/SmartGrid";
 import { TabbedObjectPage } from "@/components/TabbedObjectPage";
 import { PrintDocument, PrintDocType } from "@/components/PrintDocument";
+import {
+  ArApClearingPanel,
+  BomRollupPanel,
+  ClosingChecklistPanel,
+  IcEliminationPanel,
+  MonthlyInventoryLedgerPanel,
+  ReservationMesConsole,
+  VatSummaryPanel,
+} from "@/components/WaveMPPanels";
 
 interface Paged<T> {
   items: T[];
@@ -1675,7 +1684,10 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "procurement" && subKey === "inventory" && (
-            <ListReport title="재고 현황 (MM-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("inventory.csv", ["창고", "품목ID", "현재고"], inventoryRows.map((r) => [r.warehouseCode, r.itemId, r.qtyOnHand]))} columns={[{ key: "wh", header: "창고", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+            <div className="space-y-4">
+              <MonthlyInventoryLedgerPanel token={token} periodKey={period} />
+              <ListReport title="재고 현황 (MM-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} onExportCsv={() => downloadCsv("inventory.csv", ["창고", "품목ID", "현재고"], inventoryRows.map((r) => [r.warehouseCode, r.itemId, r.qtyOnHand]))} columns={[{ key: "wh", header: "창고", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+            </div>
           )}
           {!selectedObj && tab === "procurement" && subKey === "eval" && (
             <ListReport title="공급업체 평가 (MM-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(vendorEvals)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "평가기간", render: (r) => r.evalPeriod }, { key: "s", header: "총점", align: "right", render: (r) => r.totalScore }, { key: "g", header: "등급", render: (r) => r.grade }]} />
@@ -1897,12 +1909,15 @@ export default function ErpShellPage() {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">집계 생산실적 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.resultCount ?? 0}건</div></div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">기말 재공품(WIP) 평가 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{wipRows.length}건</div></div>
               </div>
+              <BomRollupPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport title="단가/수량 차이분석 (영림원 원가 엔진 · FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costVariances)} rowKey={(r) => r.id} emptyMessage={token ? "원가 실행 결과가 없습니다." : emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "pv", header: "단가차이", align: "right", render: (r) => Number(r.priceVariance).toLocaleString("ko-KR") }, { key: "uv", header: "수량차이", align: "right", render: (r) => Number(r.usageVariance).toLocaleString("ko-KR") }, { key: "tv", header: "총차이", align: "right", render: (r) => <span className="font-bold">{Number(r.totalVariance).toLocaleString("ko-KR")}</span> }]} />
               <ListReport title="원가 실행 이력 (FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costRuns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "t", header: "유형", render: (r) => r.costType }, { key: "a", header: "합계", align: "right", render: (r) => Number(r.totalCost).toLocaleString("ko-KR") }]} />
             </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "arap" && (
             <div className="space-y-4">
+              <VatSummaryPanel token={token} companyCode={companyCode} periodKey={period} />
+              <ArApClearingPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport
                 title="매출채권 AR (FI-005 · FBL5N)"
                 filterText={filterText}
@@ -1976,6 +1991,7 @@ export default function ErpShellPage() {
                   </button>
                 </div>
               </div>
+              <ClosingChecklistPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport
                 title="월말마감 이력 (FI-007 · OB52)"
                 filterText={filterText}
@@ -2007,6 +2023,7 @@ export default function ErpShellPage() {
                   );
                 })}
               </div>
+              <IcEliminationPanel token={token} periodKey={period} />
               <ListReport
                 title={`KRW 환산 연결 시산표 (FI-008 · 기준통화 ${consolidatedTb?.baseCurrency ?? "KRW"})`}
                 filterText={filterText}
@@ -2333,7 +2350,10 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "logistics" && (
             subKey === "hubstock" ? (
-              <ListReport title="판매거점 재고 (LE-001 · MMBEH)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고/거점", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+              <div className="space-y-4">
+                <ReservationMesConsole token={token} companyCode={companyCode} />
+                <ListReport title="판매거점 재고 (LE-001 · MMBEH)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고/거점", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
+              </div>
             ) : subKey === "rma" ? (
               <ListReport title="반품·RMA (LE-005 · VA05L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "rs", header: "사유", render: (r) => r.reason ?? "-" }, { key: "st", header: "상태", render: (r) => r.status }]} />
             ) : subKey === "globaltransfer" ? (

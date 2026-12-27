@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import { downloadCsv } from "../lib/csv";
 
 export interface SmartGridCol {
   key: string;
@@ -110,6 +111,21 @@ export function SmartGrid({
             className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
           >
             + 행 추가
+          </button>
+          <button
+            type="button"
+            disabled={rows.length === 0}
+            onClick={() => {
+              downloadCsv(
+                `${title.replace(/[^a-zA-Z0-9가-힣_-]/g, "_") || "grid"}.csv`,
+                columns.map((c) => c.label),
+                rows.map((r) => columns.map((c) => r[c.key] ?? "")),
+              );
+              setStatus(`CSV 내보내기 완료 (${rows.length}행)`);
+            }}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            CSV 내보내기
           </button>
           <button
             type="button"
