@@ -28,6 +28,7 @@ export function IntegrityCheckPanel({
   const [running, setRunning] = useState(false);
   const [selectedRow, setSelectedRow] = useState<any>(null);
   const [note, setNote] = useState("");
+  const [onlyUnresolved, setOnlyUnresolved] = useState(false);
   const [escCount, setEscCount] = useState(0);
 
   const load = useCallback(async () => {
@@ -35,7 +36,7 @@ export function IntegrityCheckPanel({
     try {
       const [res, esc] = await Promise.all([
         erpFetch<any[]>(
-          `/api/v1/system/integrity-checks?companyCode=${encodeURIComponent(companyCode)}&limit=10`,
+          `/api/v1/system/integrity-checks?companyCode=${encodeURIComponent(companyCode)}&limit=10&onlyUnresolved=${onlyUnresolved}`,
           {},
           token,
         ),
@@ -50,7 +51,7 @@ export function IntegrityCheckPanel({
     } catch {
       // silent
     }
-  }, [token, companyCode]);
+  }, [token, companyCode, onlyUnresolved]);
 
   useEffect(() => {
     void load();
@@ -105,6 +106,10 @@ export function IntegrityCheckPanel({
           )}
         </h3>
         <div className="flex items-center gap-1.5">
+          <label className="mr-1 flex cursor-pointer items-center gap-1 text-[11px] text-slate-600">
+            <input type="checkbox" checked={onlyUnresolved} onChange={(e) => setOnlyUnresolved(e.target.checked)} />
+            미조치만
+          </label>
           <button
             type="button"
             disabled={!token || running}
@@ -352,6 +357,7 @@ export function CostAnomalyPanel({
 }) {
   const [thresholdPct, setThresholdPct] = useState("10");
   const [onlyUnacked, setOnlyUnacked] = useState(false);
+  const [periodKey, setPeriodKey] = useState("");
   const [rows, setRows] = useState<any[]>([]);
   const [msg, setMsg] = useState("");
 
@@ -359,8 +365,9 @@ export function CostAnomalyPanel({
     if (!token) return;
     try {
       const th = Number(thresholdPct) || 10;
+      const pkPart = periodKey ? `&periodKey=${encodeURIComponent(periodKey)}` : "";
       const res = await erpFetch<{ items?: any[] }>(
-        `/api/v1/finance/cost-anomalies?companyCode=${encodeURIComponent(companyCode)}&thresholdPct=${th}&onlyUnacked=${onlyUnacked}`,
+        `/api/v1/finance/cost-anomalies?companyCode=${encodeURIComponent(companyCode)}&thresholdPct=${th}&onlyUnacked=${onlyUnacked}${pkPart}`,
         {},
         token,
       );
@@ -368,7 +375,7 @@ export function CostAnomalyPanel({
     } catch {
       // silent
     }
-  }, [token, companyCode, thresholdPct, onlyUnacked]);
+  }, [token, companyCode, thresholdPct, onlyUnacked, periodKey]);
 
   useEffect(() => {
     void load();
@@ -413,6 +420,13 @@ export function CostAnomalyPanel({
             <input type="checkbox" checked={onlyUnacked} onChange={(e) => setOnlyUnacked(e.target.checked)} />
             미확인만
           </label>
+          <input
+            type="month"
+            value={periodKey}
+            onChange={(e) => setPeriodKey(e.target.value)}
+            aria-label="원가 이상 징후 기간 필터"
+            className="rounded border border-slate-300 px-1.5 py-0.5 text-[11px]"
+          />
           <label className="flex items-center gap-1 text-[11px] text-slate-600">
             임계치(%)
             <input

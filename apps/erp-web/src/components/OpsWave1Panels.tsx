@@ -11,6 +11,7 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
   const [byType, setByType] = useState<{ type: string; count: number }[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [detail, setDetail] = useState<any>(null);
+  const [copied, setCopied] = useState(false);
   const [msg, setMsg] = useState("");
   const load = useCallback(async () => {
     if (!token) return;
@@ -156,10 +157,14 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
               <span>ID: <span className="font-mono">{detail.id}</span> · Source: {detail.source} · 시도 {detail.attempts}회</span>
               <button
                 type="button"
-                onClick={() => void navigator.clipboard?.writeText(JSON.stringify(detail.payload ?? null, null, 2))}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(JSON.stringify(detail.payload ?? null, null, 2));
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1500);
+                }}
                 className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Payload 복사
+                {copied ? "복사됨 ✓" : "Payload 복사"}
               </button>
             </div>
             <pre className="max-h-80 overflow-auto rounded-lg bg-slate-900 p-3 text-[11px] text-emerald-200">

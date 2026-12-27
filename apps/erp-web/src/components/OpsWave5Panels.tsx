@@ -18,6 +18,13 @@ export function AuditLogSearchPanel({
   const [to, setTo] = useState("");
   const [rows, setRows] = useState<any[]>([]);
   const [detail, setDetail] = useState<any>(null);
+  const [copiedKey, setCopiedKey] = useState<"" | "before" | "after">("");
+
+  function copyJson(key: "before" | "after", val: unknown) {
+    void navigator.clipboard?.writeText(JSON.stringify(val ?? null, null, 2));
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey(""), 1500);
+  }
 
   async function openDetail(id: string) {
     if (!token) return;
@@ -158,10 +165,10 @@ export function AuditLogSearchPanel({
                   <span>Before JSON</span>
                   <button
                     type="button"
-                    onClick={() => void navigator.clipboard?.writeText(JSON.stringify(detail.beforeJson ?? null, null, 2))}
+                    onClick={() => copyJson("before", detail.beforeJson)}
                     className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    Before 복사
+                    {copiedKey === "before" ? "복사됨 ✓" : "Before 복사"}
                   </button>
                 </div>
                 <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-slate-100">
@@ -173,10 +180,10 @@ export function AuditLogSearchPanel({
                   <span>After JSON</span>
                   <button
                     type="button"
-                    onClick={() => void navigator.clipboard?.writeText(JSON.stringify(detail.afterJson ?? null, null, 2))}
+                    onClick={() => copyJson("after", detail.afterJson)}
                     className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    After 복사
+                    {copiedKey === "after" ? "복사됨 ✓" : "After 복사"}
                   </button>
                 </div>
                 <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-emerald-200">

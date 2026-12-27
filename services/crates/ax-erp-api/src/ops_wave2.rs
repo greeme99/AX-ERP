@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
 struct IntegrityQuery {
     company_code: Option<String>,
     limit: Option<i64>,
+    only_unresolved: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -49,6 +50,7 @@ async fn list_integrity_checks(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let limit = q.limit.unwrap_or(15).clamp(1, 50);
+    let only_unresolved = q.only_unresolved.unwrap_or(false);
 
     let rows: Vec<(
         Uuid,
@@ -75,12 +77,14 @@ async fn list_integrity_checks(
                resolved_at, resolved_by, resolution_note
         FROM erp.integrity_check_runs
         WHERE ($1::text IS NULL OR company_code = $1)
+          AND ($3::bool = false OR (overall_status IN ('WARN', 'ERROR') AND resolved_at IS NULL))
         ORDER BY checked_at DESC
         LIMIT $2
         "#,
     )
     .bind(cc)
     .bind(limit)
+    .bind(only_unresolved)
     .fetch_all(&state.pool)
     .await?;
 
@@ -270,6 +274,7 @@ struct CostAnomalyQuery {
     company_code: Option<String>,
     threshold_pct: Option<f64>,
     only_unacked: Option<bool>,
+    period_key: Option<String>,
 }
 
 async fn list_cost_anomalies(
@@ -278,6 +283,11 @@ async fn list_cost_anomalies(
 ) -> Result<Json<Value>, AppError> {
     let cc = q
         .company_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let pk = q
+        .period_key
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
@@ -311,12 +321,14 @@ async fn list_cost_anomalies(
         LEFT JOIN erp.cost_anomaly_acks a ON a.variance_id = v.id
         WHERE ($1::text IS NULL OR v.company_code = $1)
           AND ($2::bool = false OR a.variance_id IS NULL)
+          AND ($3::text IS NULL OR v.period_key = $3)
         ORDER BY v.created_at DESC
         LIMIT 200
         "#,
     )
     .bind(cc)
     .bind(only_unacked)
+    .bind(pk)
     .fetch_all(&state.pool)
     .await?;
 
