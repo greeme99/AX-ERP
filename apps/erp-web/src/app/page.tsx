@@ -1641,13 +1641,22 @@ export default function ErpShellPage() {
                   전체
                 </button>
                 {["B2B_CRM", "B2B_PRM", "B2C", "ONLINE", "D2C"].map((ch) => (
-                  <div key={ch} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => setChannelFilter(channelFilter === ch ? "ALL" : ch)}
+                    className={`rounded-xl border p-4 text-left shadow-sm transition-colors ${
+                      channelFilter === ch
+                        ? "border-tabactive bg-blue-50/50"
+                        : "border-slate-200 bg-white hover:bg-slate-50"
+                    }`}
+                  >
                     <div className="text-xs font-semibold text-slate-500">{ch}</div>
                     <div className="mt-1 text-2xl font-bold tabular-nums">
                       {salesOrders.filter((r) => (r.channel ?? "B2B_CRM") === ch).length}
                       <span className="ml-1 text-xs font-normal text-slate-400">건</span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -1664,6 +1673,25 @@ export default function ErpShellPage() {
                   <div className="mt-1 text-xl font-bold tabular-nums">{salesReturns.length}건</div>
                 </div>
               </div>
+              <ListReport
+                title={`채널별 수주 상세 (SD-007 · MCTA · ${channelFilter === "ALL" ? "전체" : channelFilter})`}
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(
+                  channelFilter === "ALL"
+                    ? salesOrders
+                    : salesOrders.filter((r) => (r.channel ?? "B2B_CRM") === channelFilter),
+                )}
+                rowKey={(r) => r.id}
+                emptyMessage={emptyText}
+                columns={[
+                  { key: "no", header: "수주번호", render: (r) => r.orderNo },
+                  { key: "ch", header: "채널", render: (r) => r.channel ?? "B2B_CRM" },
+                  { key: "cur", header: "통화", render: (r) => r.currency ?? "KRW" },
+                  { key: "st", header: "상태", render: (r) => r.status },
+                  { key: "ap", header: "결재", render: (r) => r.approvalStatus ?? "-" },
+                ]}
+              />
             </div>
           )}
           {!selectedObj && tab === "sales" && subKey === "logistics" && (
@@ -2067,15 +2095,19 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "vat" && (
-            vatSummary ? (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">매출세액 ({vatSummary.taxRegime})</div><div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.outputVatAmount}</div></div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">매입세액</div><div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.inputVatAmount}</div></div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">납부 예상세액</div><div className="mt-1 text-xl font-bold tabular-nums text-tabactive">{vatSummary.netVatPayable}</div></div>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400">{emptyText}</div>
-            )
+            <div className="space-y-4">
+              {vatSummary ? (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">매출세액 ({vatSummary.taxRegime})</div><div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.outputVatAmount}</div></div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">매입세액</div><div className="mt-1 text-xl font-bold tabular-nums">{vatSummary.inputVatAmount}</div></div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">납부 예상세액</div><div className="mt-1 text-xl font-bold tabular-nums text-tabactive">{vatSummary.netVatPayable}</div></div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400">{emptyText}</div>
+              )}
+              <TaxSeedButton token={token} companyCode={companyCode} />
+              <TaxCodeMasterPanel token={token} companyCode={companyCode} />
+            </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "fx" && (
             <div className="space-y-4">
