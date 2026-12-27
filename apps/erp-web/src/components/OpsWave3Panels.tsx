@@ -148,6 +148,7 @@ export function PeriodReopenPanel({
 
   async function decide(id: string, decision: "APPROVED" | "REJECTED") {
     if (!token) return;
+    if (decision === "REJECTED" && !window.confirm("이 마감 기간 재오픈 요청을 반려하시겠습니까?")) return;
     setMsg("");
     try {
       await erpFetch(
@@ -164,6 +165,7 @@ export function PeriodReopenPanel({
 
   async function cancelReq(id: string) {
     if (!token) return;
+    if (!window.confirm("이 마감 기간 재오픈 요청을 취소하시겠습니까?")) return;
     setMsg("");
     try {
       await erpFetch(`/api/v1/finance/period-reopen-requests/${id}/cancel`, { method: "POST" }, token);

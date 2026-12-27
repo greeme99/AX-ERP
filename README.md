@@ -103,6 +103,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Ops Wave 28 — 운영 고도화**: `ops_daily_all.sh` `api_count`/`worker_count` 기록, `KpiTrendPanel` AR·AP·총원가 막대 툴팁, `PeriodReopenPanel` 필터 `초기화` 버튼, DLQ·감사로그 상세 모달 `Escape` 키 닫기
 - **Ops Wave 29 — 운영 고도화**: `ops_daily_all.sh` `keycloak_code` 기록, `ScrapAlertPanel` 필터 `초기화` 버튼, `KpiTrendPanel` 색상 범례 점 표시, `IntegrityCheckPanel` 선택 상세 `Escape` 키 닫기
 - **Ops Wave 30 — 마일스톤 마감**: `ops_daily_all.sh` `web_code` 기록(`api_health_code`·`web_code`·`keycloak_code`·`api_count`·`worker_count`·`erp_tables`·`dlq_count`·`disk_pct` 완성), `KpiComparePanel` AR/AP 색상 범례 점 표시, `OutboxDlqConsolePanel` `선택 해제` 버튼, `Ops Wave 1~30` 문서 총정리
+- **Ops Wave 31 — 안전장치 강화**: DLQ 단건 폐기·표준원가 일괄 초안 등록·마감 재오픈 반려/취소 `window.confirm` 확인창 추가, `ops_daily_all.sh` `auth_401_code` 기록
 
 ### 운영 스크립트 (7종)
 

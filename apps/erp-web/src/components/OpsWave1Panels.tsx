@@ -63,6 +63,7 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
 
   async function discardOne(id: string) {
     if (!token) return;
+    if (!window.confirm(`DLQ 이벤트(${id.slice(0, 8)})를 영구 폐기하시겠습니까?`)) return;
     try {
       await erpFetch(`/api/v1/system/outbox-dlq/${id}`, { method: "DELETE" }, token);
       setMsg("단건 폐기 완료");

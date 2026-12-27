@@ -278,6 +278,7 @@ export function MissingStdCostPanel({
 
   async function seedDrafts() {
     if (!token) return;
+    if (!window.confirm(`${companyCode} 법인의 ${periodKey} 미등록 품목에 기본단가 ${baseCost}원으로 초안 표준원가를 일괄 등록하시겠습니까?`)) return;
     setMsg("");
     try {
       const res = await erpFetch<{ inserted?: number }>(
