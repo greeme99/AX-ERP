@@ -8,6 +8,7 @@ mod platform_ext;
 mod procurement;
 mod production;
 mod quality;
+mod shipment_reservation;
 mod waves_bc;
 mod waves_efh;
 mod waves_ijl;
@@ -33,7 +34,7 @@ use erp_domain::{
     GoodsIssuePayload, Invoice, InvoiceEventLine, InvoiceLine, InvoicePayload, InvoiceWithLines,
     IssueInvoiceDto, PaginatedResponse, SalesOrder, SalesOrderEventLine, SalesOrderLine,
     SalesOrderPayload, SalesOrderWithLines, ShipmentInstructionEventLine,
-    ShipmentInstructionPayload,
+    ShipmentInstructionPayload, ShipmentCustomerEvidence,
 };
 use erp_master_sync::{
     handle_bom_released, handle_crm_handoff_requested, handle_item_deactivated,
@@ -144,6 +145,7 @@ async fn main() {
         .merge(waves_efh::routes())
         .merge(waves_ijl::routes())
         .merge(dashboard::routes())
+        .merge(shipment_reservation::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 
     let internal_routes = Router::new()
@@ -220,15 +222,16 @@ async fn health() -> Json<Value> {
 }
 
 fn verify_internal_secret(state: &AppState, headers: &HeaderMap) -> Result<(), AppError> {
-    if let Some(expected) = &state.internal_event_secret {
-        let provided = headers
-            .get("x-internal-event-secret")
-            .and_then(|v| v.to_str().ok());
-        if provided != Some(expected.as_str()) {
-            return Err(AppError::unauthorized(
-                "유효하지 않은 X-Internal-Event-Secret 헤더입니다",
-            ));
-        }
+    let expected = state.internal_event_secret.as_deref().ok_or_else(|| {
+        AppError::unauthorized("내부 이벤트 secret이 설정되지 않아 요청을 거부했습니다")
+    })?;
+    let provided = headers
+        .get("x-internal-event-secret")
+        .and_then(|v| v.to_str().ok());
+    if provided != Some(expected) {
+        return Err(AppError::unauthorized(
+            "유효하지 않은 X-Internal-Event-Secret 헤더입니다",
+        ));
     }
     Ok(())
 }
@@ -524,6 +527,20 @@ async fn confirm_sales_order(
     .await?
     .ok_or_else(|| AppError::conflict("Invalid state transition", "DRAFT 상태의 수주만 확정할 수 있습니다"))?;
 
+    // A local customer or an unversioned/vendor-only MDM record is not verified
+    // customer evidence. The old sales-order flow remains valid, but MES will
+    // not create a Shipment from its instruction event.
+    let customer_snapshot: Option<(Uuid, Uuid, String, String)> = sqlx::query_as(
+        r#"SELECT id, mdm_partner_id, customer_code, customer_name FROM erp.customers
+           WHERE id=$1 AND company_code=$2 AND status='ACTIVE'
+             AND mdm_partner_id IS NOT NULL AND mdm_version > 0 AND customer_role_active=TRUE
+           FOR SHARE"#,
+    )
+    .bind(order.customer_id)
+    .bind(&order.company_code)
+    .fetch_optional(&mut *tx)
+    .await?;
+
     sqlx::query(
         r#"
         INSERT INTO erp.shipment_instructions
@@ -615,6 +632,9 @@ async fn confirm_sales_order(
         sales_order_id: order.id,
         requested_ship_at: ship_at,
         lines: si_event_lines,
+        customer: customer_snapshot.map(|(erp_customer_id, mdm_partner_id, customer_code, customer_name)| ShipmentCustomerEvidence {
+            erp_customer_id, mdm_partner_id, customer_code, customer_name,
+        }),
     };
     enqueue_outbox(&mut tx, event_types::SHIPMENT_INSTRUCTION_ISSUED, &si_payload).await?;
 
@@ -679,8 +699,10 @@ async fn cancel_sales_order(
 
 async fn wms_goods_issue(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(event): Json<DomainEventEnvelope<GoodsIssuePayload>>,
 ) -> Result<Json<SyncResult>, AppError> {
+    verify_internal_secret(&state, &headers)?;
     let p = event.data;
     if p.ref_type.as_deref() != Some("SHIPMENT_INSTRUCTION") {
         return Ok(Json(SyncResult { applied: false }));
@@ -759,16 +781,36 @@ async fn wms_goods_issue(
     .fetch_one(&mut *tx)
     .await?;
 
-    inventory::record_issue_fifo_lots(
-        &mut tx,
-        &si_row.0,
-        so_line.item_id,
-        &order.company_code,
-        qty,
-        "GOODS_ISSUE",
-        event.id,
-    )
-    .await?;
+    if let Some(reservation_id) = p.reservation_id {
+        shipment_reservation::apply_reserved_issue(
+            &mut tx,
+            reservation_id,
+            si_line_id,
+            so_line.item_id,
+            &si_row.0,
+            &order.company_code,
+            qty,
+            event.id,
+        )
+        .await?;
+    } else {
+        if shipment_reservation::has_active_line_reservation(&mut tx, si_line_id).await? {
+            return Err(AppError::conflict(
+                "Shipment line reserved",
+                "활성 FIFO LOT 예약이 있는 출하지시는 예약 ID를 지정해야 합니다",
+            ));
+        }
+        inventory::record_issue_fifo_lots(
+            &mut tx,
+            &si_row.0,
+            so_line.item_id,
+            &order.company_code,
+            qty,
+            "GOODS_ISSUE",
+            event.id,
+        )
+        .await?;
+    }
 
     let si_pairs: Vec<(Decimal, Decimal)> = sqlx::query_as(
         "SELECT instructed_qty, issued_qty FROM erp.shipment_instruction_lines WHERE shipment_instruction_id = $1",

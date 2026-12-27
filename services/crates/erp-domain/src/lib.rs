@@ -271,6 +271,45 @@ pub struct ShipmentInstructionPayload {
     pub sales_order_id: Uuid,
     pub requested_ship_at: DateTime<Utc>,
     pub lines: Vec<ShipmentInstructionEventLine>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub customer: Option<ShipmentCustomerEvidence>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShipmentCustomerEvidence {
+    pub erp_customer_id: Uuid,
+    pub mdm_partner_id: Uuid,
+    pub customer_code: String,
+    pub customer_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShipmentLotReservationAllocationEvidence {
+    pub allocation_id: Uuid,
+    pub lot_id: Uuid,
+    pub lot_no: String,
+    pub allocation_order: i32,
+    pub reserved_qty: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShipmentLotReservationEvidencePayload {
+    pub shipment_instruction_id: Uuid,
+    pub shipment_instruction_version: i32,
+    pub shipment_instruction_line_id: Uuid,
+    pub reservation_id: Uuid,
+    pub mes_shipment_id: String,
+    pub request_id: Uuid,
+    pub item_id: Uuid,
+    pub company_code: String,
+    pub warehouse_id: Uuid,
+    pub warehouse_code: String,
+    pub uom: String,
+    pub requested_qty: String,
+    pub allocations: Vec<ShipmentLotReservationAllocationEvidence>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -279,6 +318,8 @@ pub struct GoodsIssuePayload {
     pub ref_type: Option<String>,
     pub ref_id: Option<Uuid>,
     pub quantity: String,
+    #[serde(default)]
+    pub reservation_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,9 +1,87 @@
-use std::time::Duration;
+use std::{collections::HashMap, fs, time::Duration};
 
 use chrono::{DateTime, Utc};
 use erp_core::{event_types, init_db_pool, AppConfig};
 use serde_json::{json, Value};
 use uuid::Uuid;
+
+struct MesShipmentRelay {
+    url: String,
+    client: reqwest::Client,
+}
+
+fn mes_shipment_relays_from_env() -> Result<(Option<MesShipmentRelay>, Option<MesShipmentRelay>), String> {
+    let instruction_url = std::env::var("MES_SHIPMENT_INSTRUCTION_URL").ok().filter(|v| !v.trim().is_empty());
+    let reservation_url = std::env::var("MES_SHIPMENT_RESERVATION_URL").ok().filter(|v| !v.trim().is_empty());
+    let identity_path = std::env::var("MES_SHIPMENT_INSTRUCTION_MTLS_IDENTITY_FILE").ok().filter(|v| !v.trim().is_empty());
+    let ca_path = std::env::var("MES_SHIPMENT_INSTRUCTION_MTLS_CA_FILE").ok().filter(|v| !v.trim().is_empty());
+    if instruction_url.is_none() && reservation_url.is_none() && identity_path.is_none() && ca_path.is_none() {
+        return Ok((None, None));
+    }
+    let (Some(identity_path), Some(ca_path)) = (identity_path, ca_path) else {
+        return Err("MES shipment relays require client identity PEM and trusted CA PEM together".to_string());
+    };
+    if instruction_url.is_none() && reservation_url.is_none() {
+        return Err("MES mTLS identity and CA require at least one configured relay URL".to_string());
+    }
+    let identity = reqwest::Identity::from_pem(&fs::read(identity_path).map_err(|e| format!("MES mTLS identity file unavailable: {e}"))?)
+        .map_err(|e| format!("MES mTLS identity PEM is invalid: {e}"))?;
+    let ca = reqwest::Certificate::from_pem(&fs::read(ca_path).map_err(|e| format!("MES mTLS CA file unavailable: {e}"))?)
+        .map_err(|e| format!("MES mTLS CA PEM is invalid: {e}"))?;
+    let client = reqwest::Client::builder().identity(identity).add_root_certificate(ca)
+        .timeout(Duration::from_secs(10)).build()
+        .map_err(|e| format!("MES mTLS HTTP client configuration failed: {e}"))?;
+    Ok((
+        instruction_url.map(|url| MesShipmentRelay { url, client: client.clone() }),
+        reservation_url.map(|url| MesShipmentRelay { url, client }),
+    ))
+}
+
+fn shipment_instruction_envelope(row: &OutboxRow) -> serde_json::Value {
+    let event_type = if row.event_type == event_types::SHIPMENT_INSTRUCTION_ISSUED_LEGACY {
+        event_types::SHIPMENT_INSTRUCTION_ISSUED
+    } else {
+        row.event_type.as_str()
+    };
+    let source = if event_type == event_types::SHIPMENT_INSTRUCTION_ISSUED {
+        "/domains/erp"
+    } else {
+        row.source.as_str()
+    };
+    let mut data = row.payload.clone();
+    if let Some(lines) = data.get_mut("lines").and_then(Value::as_array_mut) {
+        for line in lines {
+            if let Some(obj) = line.as_object_mut() {
+                if !obj.contains_key("lineId") {
+                    if let Some(source_line_id) = obj.get("sourceLineId").cloned() {
+                        obj.insert("lineId".to_string(), source_line_id);
+                    }
+                }
+            }
+        }
+    }
+    json!({
+        "specversion": "1.0",
+        "id": row.id,
+        "type": event_type,
+        "source": source,
+        "time": row.time,
+        "datacontenttype": "application/json",
+        "data": data,
+    })
+}
+
+fn reservation_evidence_envelope(row: &OutboxRow) -> serde_json::Value {
+    json!({
+        "specversion": "1.0",
+        "id": row.id,
+        "type": row.event_type,
+        "source": row.source,
+        "time": row.time,
+        "datacontenttype": "application/json",
+        "data": row.payload,
+    })
+}
 
 #[derive(sqlx::FromRow)]
 struct OutboxRow {
@@ -42,6 +120,79 @@ fn resolve_targets<'a>(cfg: &'a AppConfig, event_type: &str) -> Vec<&'a str> {
     targets
 }
 
+// The mTLS HTTP status proves durable receipt, not that MES created a Shipment.
+// Persist the exact MES-owned links and the delivery marker in one ERP transaction.
+async fn persist_mes_shipment_links(pool: &sqlx::PgPool, row: &OutboxRow, ack: Value) -> Result<(), String> {
+    let payload = &row.payload;
+    let customer = payload.get("customer").ok_or("customer evidence absent")?;
+    let links = ack.get("shipmentLinks").and_then(Value::as_array).ok_or("MES links absent")?;
+    if ack.get("linkStatus").and_then(Value::as_str) != Some("LINKED") { return Err("MES shipment links pending".into()); }
+    let lines = payload.get("lines").and_then(Value::as_array).ok_or("ERP instruction lines absent")?;
+    if links.len() != lines.len() { return Err("MES link count differs from ERP lines".into()); }
+    let instruction_id = payload.get("shipmentInstructionId").and_then(Value::as_str).ok_or("instruction ID absent")?;
+    let erp_customer_id = customer.get("erpCustomerId").and_then(Value::as_str).ok_or("customer ID absent")?;
+    let mdm_partner_id = customer.get("mdmPartnerId").and_then(Value::as_str).ok_or("MDM partner ID absent")?;
+    let company = payload.get("companyCode").and_then(Value::as_str).ok_or("company absent")?;
+    let warehouse = payload.get("warehouseCode").and_then(Value::as_str).ok_or("warehouse absent")?;
+    let instruction_uuid = Uuid::parse_str(instruction_id).map_err(|e| e.to_string())?;
+    let customer_uuid = Uuid::parse_str(erp_customer_id).map_err(|e| e.to_string())?;
+    let mdm_uuid = Uuid::parse_str(mdm_partner_id).map_err(|e| e.to_string())?;
+    let mut by_line = HashMap::new();
+    for link in links {
+        let line_id = link.get("lineId").and_then(Value::as_str).ok_or("MES line ID absent")?;
+        let shipment_id = link.get("shipmentId").and_then(Value::as_str).ok_or("MES Shipment ID absent")?;
+        if shipment_id.trim().is_empty() || shipment_id.len() > 200 || by_line.insert(line_id, shipment_id).is_some() {
+            return Err("MES duplicate/invalid Shipment link".into());
+        }
+    }
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    for line in lines {
+        let line_id = line
+            .get("lineId")
+            .or_else(|| line.get("sourceLineId"))
+            .and_then(Value::as_str)
+            .ok_or("ERP line ID absent")?;
+        let shipment_id = *by_line.get(line_id).ok_or("MES line link missing")?;
+        let item_id = line.get("itemId").and_then(Value::as_str).ok_or("ERP item ID absent")?;
+        let uom = line.get("uom").and_then(Value::as_str).ok_or("ERP UOM absent")?;
+        let quantity = line
+            .get("quantity")
+            .or_else(|| line.get("instructedQty"))
+            .and_then(Value::as_str)
+            .ok_or("ERP quantity absent")?;
+        let line_uuid = Uuid::parse_str(line_id).map_err(|e| e.to_string())?;
+        let item_uuid = Uuid::parse_str(item_id).map_err(|e| e.to_string())?;
+        let existing: Option<(String, Uuid, Uuid, Uuid, String, String, String, rust_decimal::Decimal)> = sqlx::query_as(
+            "SELECT mes_shipment_id, shipment_instruction_id, erp_customer_id, item_id, company_code, warehouse_code, uom, instructed_qty FROM erp.mes_shipment_line_links WHERE shipment_instruction_line_id=$1 FOR UPDATE"
+        ).bind(line_uuid).fetch_optional(&mut *tx).await.map_err(|e| e.to_string())?;
+        let qty = quantity.parse::<rust_decimal::Decimal>().map_err(|e| e.to_string())?;
+        if let Some(saved) = existing {
+            if saved != (shipment_id.to_owned(), instruction_uuid, customer_uuid, item_uuid, company.to_owned(), warehouse.to_owned(), uom.to_owned(), qty) {
+                return Err("MES Shipment link conflicts with persisted ERP link".into());
+            }
+        } else {
+            let line_exists: Option<(Uuid, Uuid, Uuid, String, rust_decimal::Decimal, String, String)> = sqlx::query_as(
+                "SELECT si.id, so.customer_id, sil.item_id, si.warehouse_code, sil.instructed_qty, sil.uom, so.company_code FROM erp.shipment_instruction_lines sil JOIN erp.shipment_instructions si ON si.id=sil.shipment_instruction_id JOIN erp.sales_orders so ON so.id=si.sales_order_id WHERE sil.id=$1"
+            ).bind(line_uuid).fetch_optional(&mut *tx).await.map_err(|e| e.to_string())?;
+            if line_exists != Some((instruction_uuid, customer_uuid, item_uuid, warehouse.to_owned(), qty, uom.to_owned(), company.to_owned())) {
+                return Err("ERP line differs from MES Shipment ACK".into());
+            }
+            let customer_ok: Option<(Uuid,)> = sqlx::query_as(
+                "SELECT id FROM erp.customers WHERE id=$1 AND mdm_partner_id=$2 AND mdm_version>0 AND customer_role_active=TRUE AND status='ACTIVE' AND company_code=$3"
+            ).bind(customer_uuid).bind(mdm_uuid).bind(company).fetch_optional(&mut *tx).await.map_err(|e| e.to_string())?;
+            if customer_ok.is_none() { return Err("ERP MDM customer evidence revoked".into()); }
+            sqlx::query("INSERT INTO erp.mes_shipment_line_links (shipment_instruction_line_id,shipment_instruction_id,mes_shipment_id,erp_customer_id,mdm_partner_id,item_id,company_code,warehouse_code,uom,instructed_qty,event_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+                .bind(line_uuid).bind(instruction_uuid).bind(shipment_id).bind(customer_uuid).bind(mdm_uuid)
+                .bind(item_uuid).bind(company).bind(warehouse).bind(uom).bind(qty).bind(row.id)
+                .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+        }
+    }
+    sqlx::query("UPDATE erp.outbox SET mes_published_at=NOW(),mes_attempts=mes_attempts+1 WHERE id=$1")
+        .bind(row.id).execute(&mut *tx).await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
@@ -56,6 +207,8 @@ async fn main() {
         .await
         .expect("failed to connect to PostgreSQL");
     let client = reqwest::Client::new();
+    let (mes_instruction_relay, mes_reservation_relay) =
+        mes_shipment_relays_from_env().expect("invalid MES mTLS relay configuration");
     let interval = Duration::from_millis(cfg.outbox_poll_ms);
 
     tracing::info!(
@@ -65,6 +218,8 @@ async fn main() {
         event_archive = ?cfg.event_archive_url,
         eis_relay = ?cfg.eis_invoice_issued_url,
         crm_relay = ?cfg.crm_customer_updated_url,
+        mes_shipment_instruction_mtls_enabled = mes_instruction_relay.is_some(),
+        mes_shipment_reservation_mtls_enabled = mes_reservation_relay.is_some(),
         "ax-erp-worker started"
     );
 
@@ -74,20 +229,64 @@ async fn main() {
             SELECT id, type, source, time::timestamptz AS time, payload, attempts
             FROM erp.outbox
             WHERE published_at IS NULL AND archived_at IS NULL
+              AND type <> $1
             ORDER BY created_at ASC
             LIMIT 50
             "#,
         )
+        .bind(event_types::SHIPMENT_LOT_RESERVATION_CREATED)
         .fetch_all(&pool)
         .await
         {
             Ok(r) => r,
             Err(err) => {
                 tracing::error!(error = %err, "failed to poll erp.outbox");
-                tokio::time::sleep(interval).await;
-                continue;
+                Vec::new()
             }
         };
+
+        // Reservation evidence is independently acknowledged only after the MES
+        // durable inbox confirms receipt. It is never marked by the legacy WMS relay.
+        if let Some(mes) = &mes_reservation_relay {
+            let rows: Vec<OutboxRow> = match sqlx::query_as(
+                r#"SELECT id, type, source, time::timestamptz AS time, payload, attempts
+                   FROM erp.outbox
+                   WHERE type = $1 AND mes_published_at IS NULL AND archived_at IS NULL
+                   ORDER BY created_at ASC
+                   LIMIT 50"#,
+            )
+            .bind(event_types::SHIPMENT_LOT_RESERVATION_CREATED)
+            .fetch_all(&pool)
+            .await
+            {
+                Ok(rows) => rows,
+                Err(err) => {
+                    tracing::error!(error = %err, "failed to poll MES shipment LOT reservation evidence outbox");
+                    Vec::new()
+                }
+            };
+            for row in rows {
+                let envelope = reservation_evidence_envelope(&row);
+                match mes.client.post(&mes.url).json(&envelope).send().await {
+                    Ok(resp) if resp.status().is_success() => {
+                        let _ = sqlx::query(
+                            "UPDATE erp.outbox SET mes_published_at = NOW(), mes_attempts = mes_attempts + 1 WHERE id = $1",
+                        ).bind(row.id).execute(&pool).await;
+                        tracing::info!(event_id = %row.id, "ERP reservation evidence durably acknowledged by MES mTLS inbox");
+                    }
+                    Ok(resp) => {
+                        tracing::warn!(event_id = %row.id, status = %resp.status(), "MES reservation evidence relay returned non-2xx");
+                        let _ = sqlx::query("UPDATE erp.outbox SET mes_attempts = mes_attempts + 1 WHERE id = $1")
+                            .bind(row.id).execute(&pool).await;
+                    }
+                    Err(err) => {
+                        tracing::warn!(event_id = %row.id, error = %err, "MES reservation evidence mTLS relay failed");
+                        let _ = sqlx::query("UPDATE erp.outbox SET mes_attempts = mes_attempts + 1 WHERE id = $1")
+                            .bind(row.id).execute(&pool).await;
+                    }
+                }
+            }
+        }
 
         for row in rows {
             let targets = resolve_targets(&cfg, &row.event_type);
@@ -108,6 +307,7 @@ async fn main() {
                 "type": row.event_type,
                 "source": row.source,
                 "time": row.time,
+                "datacontenttype": "application/json",
                 "data": row.payload,
             });
 
@@ -180,6 +380,55 @@ async fn main() {
                     .bind(next_attempts)
                     .execute(&pool)
                     .await;
+                }
+            }
+        }
+
+        // MES has an independent delivery marker. A successful WMS relay cannot acknowledge
+        // the event for MES; retries keep the same outbox row UUID and canonical envelope.
+        if let Some(mes) = &mes_instruction_relay {
+            let rows: Vec<OutboxRow> = match sqlx::query_as(
+                r#"SELECT id, type, source, time::timestamptz AS time, payload, attempts
+                   FROM erp.outbox
+                   WHERE (type = $1 OR type = $2) AND mes_published_at IS NULL AND archived_at IS NULL
+                     AND payload ? 'customer'
+                   ORDER BY created_at ASC
+                   LIMIT 50"#,
+            )
+            .bind(event_types::SHIPMENT_INSTRUCTION_ISSUED)
+            .bind(event_types::SHIPMENT_INSTRUCTION_ISSUED_LEGACY)
+            .fetch_all(&pool)
+            .await
+            {
+                Ok(rows) => rows,
+                Err(err) => {
+                    tracing::error!(error = %err, "failed to poll MES shipment-instruction outbox");
+                    Vec::new()
+                }
+            };
+            for row in rows {
+                let envelope = shipment_instruction_envelope(&row);
+                match mes.client.post(&mes.url).json(&envelope).send().await {
+                    Ok(resp) if resp.status().is_success() => {
+                        let result = match resp.json::<Value>().await {
+                            Ok(ack) => persist_mes_shipment_links(&pool, &row, ack).await,
+                            Err(err) => Err(err.to_string()),
+                        };
+                        match result {
+                            Ok(()) => tracing::info!(event_id = %row.id, "MES Shipment IDs persisted before ERP LOT reservation"),
+                            Err(err) => tracing::warn!(event_id = %row.id, error = %err, "MES Shipment link was not verified; retrying same event"),
+                        }
+                    }
+                    Ok(resp) => {
+                        tracing::warn!(event_id = %row.id, status = %resp.status(), "MES shipment-instruction relay returned non-2xx");
+                        let _ = sqlx::query("UPDATE erp.outbox SET mes_attempts = mes_attempts + 1 WHERE id = $1")
+                            .bind(row.id).execute(&pool).await;
+                    }
+                    Err(err) => {
+                        tracing::warn!(event_id = %row.id, error = %err, "MES shipment-instruction mTLS relay failed");
+                        let _ = sqlx::query("UPDATE erp.outbox SET mes_attempts = mes_attempts + 1 WHERE id = $1")
+                            .bind(row.id).execute(&pool).await;
+                    }
                 }
             }
         }
