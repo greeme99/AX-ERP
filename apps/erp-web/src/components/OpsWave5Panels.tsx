@@ -159,8 +159,12 @@ export function AuditLogSearchPanel({
                 </td>
                 <td className="py-1 pr-2 font-mono text-[11px]">{r.tableName}</td>
                 <td className="py-1 pr-2 text-[11px] font-semibold">{r.action}</td>
-                <td className="py-1 pr-2 font-mono text-[11px]">{String(r.pkValue ?? "").slice(0, 12)}</td>
-                <td className="py-1 font-mono text-[11px] text-slate-500">{String(r.actorSub ?? "").slice(0, 10)}</td>
+                <td className="py-1 pr-2 font-mono text-[11px]" title={String(r.pkValue ?? "")}>
+                  {String(r.pkValue ?? "").slice(0, 12)}
+                </td>
+                <td className="py-1 font-mono text-[11px] text-slate-500" title={String(r.actorSub ?? "")}>
+                  {String(r.actorSub ?? "").slice(0, 10)}
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (

@@ -19,7 +19,7 @@ if [[ "${DISC_CODE}" != "200" ]]; then
 fi
 rm -f "/tmp/kc_disc_$$.json"
 
-CLIENT_JSON="$(docker exec "${KC_CONTAINER}" sh -lc "/opt/keycloak/bin/kcadm.sh config credentials --server http://127.0.0.1:8080 --realm master --user admin --password admin >/dev/null 2>&1 || true; /opt/keycloak/bin/kcadm.sh get clients -r ${REALM} -q clientId=${CLIENT_ID}" 2>/dev/null)"
+CLIENT_JSON="$(docker exec "${KC_CONTAINER}" sh -lc "/opt/keycloak/bin/kcadm.sh config credentials --server http://127.0.0.1:8081 --realm master --user admin --password admin >/dev/null 2>&1 || true; /opt/keycloak/bin/kcadm.sh get clients -r ${REALM} -q clientId=${CLIENT_ID}" 2>/dev/null)"
 
 python3 - "${CLIENT_JSON}" "${WEB_URL}" <<'PY'
 import json, sys

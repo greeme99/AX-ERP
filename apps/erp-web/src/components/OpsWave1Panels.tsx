@@ -104,11 +104,31 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
     }
   }
 
+  const visibleRows = typeFilter ? rows.filter((r) => r.type === typeFilter) : rows;
+  const allVisibleSelected =
+    visibleRows.length > 0 && visibleRows.every((r) => selected.includes(r.id));
+
+  function toggleAllVisible() {
+    if (allVisibleSelected) {
+      const visibleIds = new Set(visibleRows.map((r) => r.id));
+      setSelected((prev) => prev.filter((id) => !visibleIds.has(id)));
+    } else {
+      const merged = new Set([...selected, ...visibleRows.map((r) => r.id)]);
+      setSelected(Array.from(merged));
+    }
+  }
+
   return (
     <div id="ops-dlq" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold text-slate-900">Outbox DLQ 개별 이벤트 운영 콘솔 (Ops Wave 1·6·11)</h3>
+        <h3 className="text-xs font-bold text-slate-900">Outbox DLQ 개별 이벤트 운영 콘솔 (Ops Wave 1·6·11·20)</h3>
         <div className="flex items-center gap-1.5">
+          {visibleRows.length > 0 && (
+            <label className="mr-1 flex cursor-pointer items-center gap-1 text-[11px] text-slate-600">
+              <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} />
+              전체 선택
+            </label>
+          )}
           {selected.length > 0 && (
             <>
               <button type="button" onClick={() => void bulkRetry()} className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white">선택 재발행 ({selected.length})</button>
@@ -142,7 +162,7 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
       )}
       {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="space-y-1.5 text-xs">
-        {(typeFilter ? rows.filter((r) => r.type === typeFilter) : rows).map((r) => (
+        {visibleRows.map((r) => (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 px-3 py-1.5">
             <label className="flex cursor-pointer items-center gap-2">
               <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggleId(r.id)} />
@@ -222,7 +242,12 @@ export function KpiSnapshotPanel({ token, companyCode, periodKey }: { token: str
   return (
     <div id="fin-kpi-snap" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-xs font-bold text-slate-900">월별 재무/원가 KPI 스냅샷 · 전월 대비 증감 (Ops Wave 1·14)</h3>
+        <h3 className="text-xs font-bold text-slate-900">
+          월별 재무/원가 KPI 스냅샷 · 전월 대비 증감 (Ops Wave 1·14·20)
+          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+            {rows.length}건
+          </span>
+        </h3>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
