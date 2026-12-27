@@ -24,7 +24,11 @@ UNION ALL SELECT 'DB   tax_codes=' || COUNT(*) FROM erp.tax_code_mappings
 UNION ALL SELECT 'DB   pending_cr=' || COUNT(*) FROM erp.master_change_requests WHERE status='PENDING'
 UNION ALL SELECT 'DB   kpi_snapshots=' || COUNT(*) FROM erp.monthly_kpi_snapshots;"
 
-if [[ "${API_CODE}" != "200" || "${WEB_CODE}" != "200" || "${WORKER_CNT}" -lt 1 ]]; then
+DISK_MAX_PCT="${DISK_MAX_PCT:-90}"
+DISK_PCT="$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')"
+echo "DISK / usage -> ${DISK_PCT}% (max ${DISK_MAX_PCT}%)"
+
+if [[ "${API_CODE}" != "200" || "${WEB_CODE}" != "200" || "${WORKER_CNT}" -lt 1 || "${DISK_PCT}" -ge "${DISK_MAX_PCT}" ]]; then
   echo "OPS CHECK: FAILED" >&2
   exit 1
 fi

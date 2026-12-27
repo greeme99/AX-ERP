@@ -1,0 +1,228 @@
+// Ops Wave 5 UI Panels: Multi-Filter Audit Log Search & Missing/Zero Standard Cost Report
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { erpFetch } from "../lib/api";
+import { downloadCsv } from "../lib/csv";
+
+export function AuditLogSearchPanel({
+  token,
+  companyCode,
+}: {
+  token: string | null;
+  companyCode: string;
+}) {
+  const [tableName, setTableName] = useState("");
+  const [action, setAction] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [rows, setRows] = useState<any[]>([]);
+
+  const search = useCallback(async () => {
+    if (!token) return;
+    try {
+      const qs = new URLSearchParams({ companyCode, limit: "50" });
+      if (tableName.trim()) qs.set("tableName", tableName.trim());
+      if (action.trim()) qs.set("action", action.trim());
+      if (from) qs.set("from", from);
+      if (to) qs.set("to", to);
+      const res = await erpFetch<any[]>(`/api/v1/system/audit-logs/search?${qs}`, {}, token);
+      setRows(Array.isArray(res) ? res : []);
+    } catch {
+      // silent
+    }
+  }, [token, companyCode, tableName, action, from, to]);
+
+  useEffect(() => {
+    void search();
+  }, [search]);
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-bold text-slate-900">
+          감사로그 다중 필터 검색 (Ops Wave 5)
+        </h3>
+        <button
+          type="button"
+          onClick={() =>
+            downloadCsv(
+              `audit-search-${companyCode}.csv`,
+              ["시각", "테이블", "액션", "대상키", "실행자"],
+              rows.map((r) => [r.createdAt, r.tableName, r.action, r.pkValue, r.actorSub ?? ""]),
+            )
+          }
+          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+        >
+          CSV
+        </button>
+      </div>
+      <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
+        <input
+          type="text"
+          value={tableName}
+          onChange={(e) => setTableName(e.target.value)}
+          placeholder="테이블명..."
+          className="w-32 rounded border border-slate-300 px-2 py-1 text-xs"
+        />
+        <input
+          type="text"
+          value={action}
+          onChange={(e) => setAction(e.target.value)}
+          placeholder="액션명..."
+          className="w-32 rounded border border-slate-300 px-2 py-1 text-xs"
+        />
+        <input
+          type="date"
+          value={from}
+          onChange={(e) => setFrom(e.target.value)}
+          className="rounded border border-slate-300 px-2 py-1 text-xs"
+        />
+        <span className="text-slate-400">~</span>
+        <input
+          type="date"
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+          className="rounded border border-slate-300 px-2 py-1 text-xs"
+        />
+        <button
+          type="button"
+          onClick={() => void search()}
+          className="rounded bg-tabactive px-2.5 py-1 text-[11px] font-semibold text-white"
+        >
+          검색
+        </button>
+      </div>
+      <div className="max-h-60 overflow-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+              <th className="py-1 pr-2">시각</th>
+              <th className="py-1 pr-2">테이블</th>
+              <th className="py-1 pr-2">액션</th>
+              <th className="py-1 pr-2">대상키</th>
+              <th className="py-1">실행자</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-slate-100">
+                <td className="py-1 pr-2 text-[11px] text-slate-500">
+                  {String(r.createdAt ?? "").slice(0, 19).replace("T", " ")}
+                </td>
+                <td className="py-1 pr-2 font-mono text-[11px]">{r.tableName}</td>
+                <td className="py-1 pr-2 text-[11px] font-semibold">{r.action}</td>
+                <td className="py-1 pr-2 font-mono text-[11px]">{String(r.pkValue ?? "").slice(0, 12)}</td>
+                <td className="py-1 font-mono text-[11px] text-slate-500">{String(r.actorSub ?? "").slice(0, 10)}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={5} className="py-3 text-center text-[11px] text-slate-400">
+                  조건에 맞는 감사로그가 없습니다.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function MissingStdCostPanel({
+  token,
+  companyCode,
+  periodKey,
+}: {
+  token: string | null;
+  companyCode: string;
+  periodKey: string;
+}) {
+  const [rows, setRows] = useState<any[]>([]);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await erpFetch<{ items?: any[] }>(
+        `/api/v1/finance/missing-std-costs?companyCode=${encodeURIComponent(companyCode)}&periodKey=${encodeURIComponent(periodKey)}`,
+        {},
+        token,
+      );
+      setRows(Array.isArray(res?.items) ? res.items : []);
+    } catch {
+      // silent
+    }
+  }, [token, companyCode, periodKey]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-xs font-bold text-slate-900">
+          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5)
+        </h3>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(
+                `missing-std-costs-${companyCode}-${periodKey}.csv`,
+                ["품목코드", "품목명", "유형", "상태", "구분"],
+                rows.map((r) => [r.itemCode, r.itemName, r.itemType, r.status, r.issueType]),
+              )
+            }
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            새로고침
+          </button>
+        </div>
+      </div>
+      <div className="max-h-52 overflow-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+              <th className="py-1 pr-2">품목코드</th>
+              <th className="py-1 pr-2">품목명</th>
+              <th className="py-1 pr-2">유형</th>
+              <th className="py-1 pr-2">상태</th>
+              <th className="py-1">구분</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.itemId} className="border-b border-slate-100">
+                <td className="py-1 pr-2 font-mono text-[11px]">{r.itemCode}</td>
+                <td className="py-1 pr-2">{r.itemName}</td>
+                <td className="py-1 pr-2">{r.itemType}</td>
+                <td className="py-1 pr-2">{r.status}</td>
+                <td className="py-1">
+                  <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
+                    {r.issueType}
+                  </span>
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={5} className="py-3 text-center text-[11px] text-slate-400">
+                  표준원가가 미등록되거나 0원인 품목이 없습니다.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

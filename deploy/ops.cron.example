@@ -1,0 +1,12 @@
+# AX-ERP Operational Cron Schedule Template
+# Install with: crontab -e (adjust REPO_DIR as needed)
+REPO_DIR=/home/summm1/workspace/AX-EP/AX-ERP
+
+# Hourly health & disk check
+0 * * * * cd "${REPO_DIR}" && ./scripts/ops_check.sh >> /var/log/ax-erp-ops.log 2>&1
+
+# Daily full verification (check + SSO + backup + restore dry-run) at 03:00
+0 3 * * * cd "${REPO_DIR}" && ./scripts/ops_daily_all.sh >> /var/log/ax-erp-ops-daily.log 2>&1
+
+# Weekly restore dry-run check on Sundays at 04:00
+0 4 * * 0 cd "${REPO_DIR}" && ./scripts/ops_restore_test.sh >> /var/log/ax-erp-restore-test.log 2>&1

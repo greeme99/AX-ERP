@@ -20,9 +20,11 @@ const STATUS_BADGE: Record<string, string> = {
 export function OpsSummaryCard({
   token,
   companyCode,
+  onNavigate,
 }: {
   token: string | null;
   companyCode: string;
+  onNavigate?: (tab: "system" | "finance", subKey: string) => void;
 }) {
   const [summary, setSummary] = useState<any>(null);
 
@@ -53,18 +55,30 @@ export function OpsSummaryCard({
         <span className="text-slate-600">
           Outbox 대기 <b className="text-slate-900">{fmt(summary?.outboxPending)}</b>
         </span>
-        <span className="text-slate-600">
+        <button
+          type="button"
+          onClick={() => onNavigate?.("system", "audit")}
+          className="text-slate-600 hover:text-tabactive hover:underline"
+        >
           DLQ <b className={Number(summary?.outboxDlq ?? 0) > 0 ? "text-amber-600" : "text-slate-900"}>{fmt(summary?.outboxDlq)}</b>
-        </span>
-        <span className="text-slate-600">
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate?.("finance", "close")}
+          className="text-slate-600 hover:text-tabactive hover:underline"
+        >
           재오픈 대기 <b className="text-slate-900">{fmt(summary?.pendingReopen)}</b>
-        </span>
-        <span className="flex items-center gap-1 text-slate-600">
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate?.("system", "audit")}
+          className="flex items-center gap-1 text-slate-600 hover:text-tabactive hover:underline"
+        >
           최근 점검
           <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${STATUS_BADGE[status] ?? STATUS_BADGE.NONE}`}>
             {status}
           </span>
-        </span>
+        </button>
       </div>
       <button
         type="button"

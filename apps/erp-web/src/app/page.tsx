@@ -114,6 +114,10 @@ import {
   ScrapAlertPanel,
 } from "@/components/OpsWave3Panels";
 import { KpiTrendPanel } from "@/components/OpsWave4Panels";
+import {
+  AuditLogSearchPanel,
+  MissingStdCostPanel,
+} from "@/components/OpsWave5Panels";
 
 interface Paged<T> {
   items: T[];
@@ -1100,7 +1104,11 @@ export default function ErpShellPage() {
               {(subKey === "overview" || subKey === "alerts") && (
                 <div>
                   {subKey === "alerts" && <AlertCenterPanel token={token} companyCode={companyCode} />}
-                  <OpsSummaryCard token={token} companyCode={companyCode} />
+                  <OpsSummaryCard
+                    token={token}
+                    companyCode={companyCode}
+                    onNavigate={(nextTab, nextSub) => navigate(nextTab, nextSub)}
+                  />
                   <div className="mb-2.5 flex items-center justify-between">
                     <h2 className="text-sm font-bold text-slate-900">주요 KPI</h2>
                     <div className="flex items-center gap-2">
@@ -2097,6 +2105,7 @@ export default function ErpShellPage() {
               <GrossMarginPanel token={token} />
               <YieldScrapPanel token={token} />
               <ScrapAlertPanel token={token} companyCode={companyCode} plantCode={plantCode} />
+              <MissingStdCostPanel token={token} companyCode={companyCode} periodKey={period} />
               <EquipmentAllocPanel token={token} />
               <CostCloseVerifyPanel token={token} companyCode={companyCode} periodKey={period} />
               <BudgetControlPanel token={token} companyCode={companyCode} periodKey={period} />
@@ -2652,6 +2661,7 @@ export default function ErpShellPage() {
                 <OutboxDlqConsolePanel token={token} />
                 <IntegrityCheckPanel token={token} companyCode={companyCode} plantCode={plantCode} />
                 <CompanyHealthPanel token={token} />
+                <AuditLogSearchPanel token={token} companyCode={companyCode} />
                 <ConsolidatedAuditPanel token={token} />
                 <ListReport
                   title="감사로그 (SY-007 · before/after 추적)"
