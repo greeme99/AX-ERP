@@ -54,7 +54,10 @@ export function OpsSummaryCard({
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-bold text-slate-800">운영 상태 ({companyCode})</span>
         <span className="text-slate-600">
-          Outbox 대기 <b className="text-slate-900">{fmt(summary?.outboxPending)}</b>
+          Outbox 대기{" "}
+          <b className={Number(summary?.outboxPending ?? 0) > 0 ? "text-amber-600" : "text-slate-900"}>
+            {fmt(summary?.outboxPending)}
+          </b>
         </span>
         <button
           type="button"

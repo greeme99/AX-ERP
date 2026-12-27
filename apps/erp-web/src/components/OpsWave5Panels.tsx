@@ -119,6 +119,19 @@ export function AuditLogSearchPanel({
         >
           검색
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTableName("");
+            setAction("");
+            setActorSub("");
+            setFrom("");
+            setTo("");
+          }}
+          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+        >
+          초기화
+        </button>
       </div>
       <div className="max-h-60 overflow-auto">
         <table className="w-full text-left text-xs">
@@ -261,7 +274,10 @@ export function MissingStdCostPanel({
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11·13)
+          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11·13·17)
+          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+            {filteredRows.length} / {rows.length}건
+          </span>
         </h3>
         <div className="flex items-center gap-1.5">
           <select
