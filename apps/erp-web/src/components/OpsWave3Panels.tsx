@@ -103,6 +103,7 @@ export function PeriodReopenPanel({
   periodKey: string;
 }) {
   const [rows, setRows] = useState<any[]>([]);
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -173,9 +174,21 @@ export function PeriodReopenPanel({
     <div id="fin-reopen" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3·13)
+          마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3·13·16)
         </h3>
         <div className="flex items-center gap-1.5">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="재오픈 상태 필터"
+            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px]"
+          >
+            <option value="ALL">전체 상태</option>
+            <option value="PENDING">PENDING</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="REJECTED">REJECTED</option>
+            <option value="CANCELLED">CANCELLED</option>
+          </select>
           <button
             type="button"
             onClick={() =>
@@ -225,7 +238,7 @@ export function PeriodReopenPanel({
       </div>
       {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="space-y-1.5 text-xs">
-        {rows.map((r) => (
+        {(statusFilter === "ALL" ? rows : rows.filter((r) => r.status === statusFilter)).map((r) => (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 px-3 py-1.5">
             <span>
               <b>{r.periodKey}</b> · {r.reason}

@@ -500,7 +500,14 @@ export function CostAnomalyPanel({
                 <td className="py-1.5 pr-2 text-right font-semibold text-rose-600">{r.variancePct}%</td>
                 <td className="py-1.5 text-right">
                   {r.ackedAt ? (
-                    <button type="button" onClick={() => void unackOne(r.id)} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100">ACK 해제</button>
+                    <button
+                      type="button"
+                      title={`확인: ${r.ackedBy ?? "-"} · ${String(r.ackedAt).slice(0, 19).replace("T", " ")}${r.ackNote ? ` · ${r.ackNote}` : ""}`}
+                      onClick={() => void unackOne(r.id)}
+                      className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      ACK 해제
+                    </button>
                   ) : (
                     <button type="button" onClick={() => void ackOne(r.id)} className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-white">ACK</button>
                   )}

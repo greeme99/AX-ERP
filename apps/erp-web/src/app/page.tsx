@@ -2703,7 +2703,14 @@ export default function ErpShellPage() {
                 <OutboxDlqRetryPanel token={token} />
                 <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] shadow-sm">
                   <span className="mr-1 font-bold text-slate-600">빠른 이동</span>
-                  <a href="#ops-dlq" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">DLQ 콘솔</a>
+                  <a href="#ops-dlq" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">
+                    DLQ 콘솔
+                    {(opsAlerts?.outboxDlq ?? 0) > 0 && (
+                      <span className="ml-1 rounded-full bg-rose-500 px-1.5 text-[9px] font-bold text-white">
+                        {opsAlerts?.outboxDlq}
+                      </span>
+                    )}
+                  </a>
                   <a href="#ops-integrity" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">정합성 점검</a>
                   <a href="#ops-health" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">법인 헬스</a>
                   <a href="#ops-audit-search" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">감사 검색</a>

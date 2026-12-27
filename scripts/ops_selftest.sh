@@ -33,4 +33,11 @@ if [[ ! -f "${REPO_DIR}/deploy/ops.cron.example" ]]; then
   exit 1
 fi
 echo "OK   deploy/ops.cron.example"
+for doc in "README.md" "docs/cutover-runbook.md"; do
+  if [[ ! -f "${REPO_DIR}/${doc}" ]]; then
+    echo "FAIL: missing ${doc}" >&2
+    exit 1
+  fi
+  echo "OK   ${doc}"
+done
 echo "OPS SELFTEST: OK"

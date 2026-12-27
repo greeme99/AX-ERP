@@ -87,7 +87,8 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Ops Wave 12 — 운영 고도화**: 정합성 점검 `미조치만` 필터, 원가 이상 징후 `periodKey` 필터, 모달 JSON `"복사됨 ✓"` 피드백, `ops_check.sh` PostgreSQL/Keycloak 헬스 추가
 - **Ops Wave 13 — 운영 고도화**: 재오픈 이력 CSV, 표준원가 미등록 품목유형 필터, `OpsSummaryCard` 점검 시각 툴팁, `시스템 > 감사로그` `↑ 맨 위로` 버튼
 - **Ops Wave 14 — 운영 고도화**: `AuditLogSearchPanel` `actorSub` 입력 필터, `KpiSnapshotPanel` CSV, `재무·원가 > 월말마감` 빠른 이동 앵커 바, `ops_selftest.sh` cron 점검, `ops_daily_all.sh` `git_head` 기록
-- **Ops Wave 15 — 운영 고도화**: DLQ 유형별 배지 클릭 필터링 토글, `MissingStdCostPanel` CSV 필터 반영, `월말마감` `↑ 맨 위로` 버튼, `ops_check.sh` 무토큰 `401` fail-closed 확인 (총 **87개 테이블**)
+- **Ops Wave 15 — 운영 고도화**: DLQ 유형별 배지 클릭 필터링 토글, `MissingStdCostPanel` CSV 필터 반영, `월말마감` `↑ 맨 위로` 버튼, `ops_check.sh` 무토큰 `401` fail-closed 확인
+- **Ops Wave 16 — 운영 고도화**: `PeriodReopenPanel` 상태 필터 드롭다운, 원가 이상 징후 `ACK 해제` 툴팁, `감사로그` 앵커 바 DLQ 건수 배지, `ops_selftest.sh` 문서 존재 점검 (총 **87개 테이블**)
 
 ### 운영 스크립트 (7종)
 
