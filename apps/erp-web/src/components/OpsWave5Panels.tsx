@@ -348,6 +348,7 @@ export function MissingStdCostPanel({
           <button
             type="button"
             disabled={!token || rows.length === 0}
+            title="미등록 품목에 입력된 기본단가로 초안 표준원가를 일괄 생성합니다"
             onClick={() => void seedDrafts()}
             className="rounded bg-tabactive px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
           >

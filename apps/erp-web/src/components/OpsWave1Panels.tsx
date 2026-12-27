@@ -200,7 +200,7 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
               <span><b className="font-mono text-[11px]">{String(r.id).slice(0, 8)}</b> · {r.type} (시도 {r.attempts}회)</span>
             </label>
             <div className="flex gap-1.5">
-              <button type="button" onClick={() => void openDetail(r.id)} className="rounded bg-slate-700 px-2 py-0.5 text-[10px] text-white">상세</button>
+              <button type="button" title="선택한 이벤트의 Payload JSON 보기" onClick={() => void openDetail(r.id)} className="rounded bg-slate-700 px-2 py-0.5 text-[10px] text-white">상세</button>
               <button type="button" onClick={() => void retryOne(r.id)} className="rounded bg-amber-600 px-2 py-0.5 text-[10px] text-white">재발행</button>
               <button type="button" onClick={() => void discardOne(r.id)} className="rounded bg-rose-600 px-2 py-0.5 text-[10px] text-white">폐기</button>
             </div>
