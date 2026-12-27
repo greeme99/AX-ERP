@@ -209,6 +209,7 @@ export function MissingStdCostPanel({
 }) {
   const [rows, setRows] = useState<any[]>([]);
   const [baseCost, setBaseCost] = useState("0");
+  const [typeFilter, setTypeFilter] = useState("ALL");
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
@@ -245,13 +246,27 @@ export function MissingStdCostPanel({
     }
   }
 
+  const filteredRows = typeFilter === "ALL" ? rows : rows.filter((r) => r.itemType === typeFilter);
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11)
+          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11·13)
         </h3>
         <div className="flex items-center gap-1.5">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            aria-label="품목유형 필터"
+            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px]"
+          >
+            <option value="ALL">전체 유형</option>
+            <option value="PRODUCT">PRODUCT</option>
+            <option value="COMPONENT">COMPONENT</option>
+            <option value="RAW">RAW</option>
+            <option value="CONSUMABLE">CONSUMABLE</option>
+          </select>
           <label className="flex items-center gap-1 text-[11px] text-slate-600">
             기본단가
             <input
@@ -305,7 +320,7 @@ export function MissingStdCostPanel({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {filteredRows.map((r) => (
               <tr key={r.itemId} className="border-b border-slate-100">
                 <td className="py-1 pr-2 font-mono text-[11px]">{r.itemCode}</td>
                 <td className="py-1 pr-2">{r.itemName}</td>
@@ -318,7 +333,7 @@ export function MissingStdCostPanel({
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && (
+            {filteredRows.length === 0 && (
               <tr>
                 <td colSpan={5} className="py-3 text-center text-[11px] text-slate-400">
                   표준원가가 미등록되거나 0원인 품목이 없습니다.

@@ -20,12 +20,14 @@
    ./scripts/ops_daily_all.sh                       # DAILY OPS ALL: OK (check + sso + backup + restore)
    ```
 
-## 2. 운영 스크립트 (Ops Wave 1~4)
-- `scripts/ops_check.sh` — `:4020`/`:5184` 헬스, `ax-erp-api`/`ax-erp-worker` 프로세스, `erp` 스키마 핵심 건수 확인
+## 2. 운영 스크립트 (Ops Wave 1~13)
+- `scripts/ops_check.sh` — `:4020`/`:5184`/`ax-postgres`/Keycloak `:8081`/디스크 헬스, `ax-erp-api`/`ax-erp-worker` 프로세스, `erp` 스키마 핵심 건수 확인
 - `scripts/ops_sso_check.sh` — Keycloak discovery, `ax-platform-web` redirect/CORS/보안 설정, PKCE `/auth` 점검
 - `scripts/ops_backup.sh` — `erp` 스키마 gzip 백업 (`backups/axedp_erp_*.sql.gz`, 최신 7개 보관)
 - `scripts/ops_restore_test.sh` — 최신 백업 `gzip -t` 무결성 검사 및 임시 DB 복원 드라이런
-- `scripts/ops_daily_all.sh` — 위 4개 스크립트 일괄 실행
+- `scripts/ops_cleanup.sh` — 오래된 `logs/`(14개)·`backups/`(7개) 자동 정리
+- `scripts/ops_selftest.sh` — 운영 스크립트 7종 문법·실행권한 자가점검
+- `scripts/ops_daily_all.sh` — 위 6개 스크립트 일괄 실행 + `logs/ops_daily_*.json` 수치 리포트(`erp_tables`·`disk_pct` 포함)
 
 ## 2. `:4020` · `ax-erp-worker` · `:5184` 기동 및 전환
 1. `ax-erp-api` (`:4020`) 및 최신 `ax-erp-worker` 릴리스 바이너리 기동

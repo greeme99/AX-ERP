@@ -2695,6 +2695,15 @@ export default function ErpShellPage() {
                 <IntegrityCheckPanel token={token} companyCode={companyCode} plantCode={plantCode} />
                 <CompanyHealthPanel token={token} />
                 <AuditLogSearchPanel token={token} companyCode={companyCode} />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    ↑ 맨 위로
+                  </button>
+                </div>
                 <ConsolidatedAuditPanel token={token} />
                 <ListReport
                   title="감사로그 (SY-007 · before/after 추적)"

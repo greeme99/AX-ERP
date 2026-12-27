@@ -72,6 +72,7 @@ export function OpsSummaryCard({
         </button>
         <button
           type="button"
+          title={summary?.lastCheckedAt ? `최근 점검: ${String(summary.lastCheckedAt).slice(0, 19).replace("T", " ")}` : "아직 실행된 점검 이력이 없습니다"}
           onClick={() => onNavigate?.("system", "audit")}
           className="flex items-center gap-1 text-slate-600 hover:text-tabactive hover:underline"
         >
@@ -172,15 +173,38 @@ export function PeriodReopenPanel({
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3)
+          마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3·13)
         </h3>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-        >
-          새로고침
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(
+                `period-reopen-${companyCode}.csv`,
+                ["기간", "사유", "상태", "요청자", "요청시각", "결정자", "결정시각"],
+                rows.map((r) => [
+                  r.periodKey,
+                  r.reason,
+                  r.status,
+                  r.requestedBy ?? "",
+                  r.requestedAt ?? "",
+                  r.decidedBy ?? "",
+                  r.decidedAt ?? "",
+                ]),
+              )
+            }
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            새로고침
+          </button>
+        </div>
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <input
