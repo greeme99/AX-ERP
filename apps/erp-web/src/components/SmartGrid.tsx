@@ -107,6 +107,28 @@ export function SmartGrid({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            disabled={rows.length === 0}
+            onClick={() => {
+              onChange([...rows, { ...rows[rows.length - 1] }]);
+              setStatus("마지막 행 복제 완료");
+            }}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            행 복제
+          </button>
+          <button
+            type="button"
+            disabled={rows.length === 0}
+            onClick={() => {
+              onChange([]);
+              setStatus("그리드 초기화 완료");
+            }}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+          >
+            초기화
+          </button>
+          <button
+            type="button"
             onClick={addRow}
             className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
           >

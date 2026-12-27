@@ -46,6 +46,7 @@ export function ListReport<T>({
   const storageKey = `ax_erp_cols_${title}`;
   const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
   const [colMenuOpen, setColMenuOpen] = useState(false);
+  const [showRowNum, setShowRowNum] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const hasBulk = Boolean(bulkActions && bulkActions.length > 0);
   const selectedRows = hasBulk ? rows.filter((r) => selectedKeys.has(rowKey(r))) : [];
@@ -123,6 +124,10 @@ export function ListReport<T>({
             </button>
             {colMenuOpen && (
               <div className="absolute right-0 top-9 z-20 min-w-[160px] rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+                <label className="mb-1 flex cursor-pointer items-center gap-2 rounded border-b border-slate-100 px-2 py-1 text-xs font-semibold hover:bg-slate-50">
+                  <input type="checkbox" checked={showRowNum} onChange={() => setShowRowNum((v) => !v)} />
+                  <span># 행 번호</span>
+                </label>
                 {columns.map((c) => (
                   <label key={c.key} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-slate-50">
                     <input
@@ -193,6 +198,7 @@ export function ListReport<T>({
                   />
                 </th>
               )}
+              {showRowNum && <th className="w-10 border-b border-slate-200 px-2 py-2.5 text-center text-xs font-semibold">#</th>}
               {activeCols.map((c) => (
                 <th
                   key={c.key}
@@ -209,14 +215,14 @@ export function ListReport<T>({
             {rows.length === 0 ? (
               <tr>
                 <td
-                  colSpan={activeCols.length + (hasBulk ? 1 : 0)}
+                  colSpan={activeCols.length + (hasBulk ? 1 : 0) + (showRowNum ? 1 : 0)}
                   className="px-4 py-8 text-center text-xs text-slate-400"
                 >
                   {emptyMessage}
                 </td>
               </tr>
             ) : (
-              rows.map((row) => {
+              rows.map((row, rIdx) => {
                 const rk = rowKey(row);
                 return (
                 <tr
@@ -244,6 +250,7 @@ export function ListReport<T>({
                       />
                     </td>
                   )}
+                  {showRowNum && <td className="px-2 py-2.5 text-center font-mono text-[11px] text-slate-400">{rIdx + 1}</td>}
                   {activeCols.map((c) => (
                     <td
                       key={c.key}

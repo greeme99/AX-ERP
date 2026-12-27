@@ -8,7 +8,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 | 영역 | 경로 | 설명 |
 |---|---|---|
-| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0032` 마이그레이션, 79 tables) |
+| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0033` 마이그레이션, 81 tables) |
 | **Next.js 15 통합 웹 UI** | `apps/erp-web` | 9대 영역 전체 메뉴, 전채널 수주, `SmartGrid`, `TabbedObjectPage`, `사용자 가이드`, PKCE SSO + `refresh_token` 자동 갱신 (`:5184`) |
 | **Outbox Relay Worker** | `services/crates/ax-erp-worker` | CloudEvents `1.0` 멀티 라우팅(`WMS`/`EIS`/`CRM`/`Archive`), 재시도 및 DLQ |
 | **공통 / 도메인 / 동기화** | `services/crates/{erp-core,erp-domain,erp-master-sync}` | Keycloak RS256 JWKS(`aud=ax-erp-api`, `sub`), 동적 채번(`{SEQ:N}`), MDM/WMS/CRM 멱등 동기화 |
@@ -17,7 +17,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 ## 구현 완료 범위
 
-### 1. 코어 도메인 & 마이그레이션 (`0001`~`0032`)
+### 1. 코어 도메인 & 마이그레이션 (`0001`~`0033`)
 - **Wave 1 O2C & 전채널 수주 (`0012`)**: 고객·수주(`B2B_CRM`, `B2B_PRM`, `B2C`, `ONLINE`, `D2C`)·출하지시·WMS 출고소비(멱등)·송장/AR/매출인식
 - **Phase 2 코어 (`0002`~`0011`)**: Procurement(MM), Inventory/LOT·Serial(FIFO), Production/MRP(MES 대사), Quality(QMS/SPC `Cp·Cpk`/CAPA), FI/CO(복식부기/시산표/AR·AP/`KR_VAT_10`), Engineering(BOM/ECO), SCM(예측/MAPE/S&OP), `MFDS` 우선 UDI/Genealogy, 환율·가격정책·원가 실행
 - **Wave A — SAP 데이터 정합성 (`0013`)**: `erp.audit_logs`(`before/after JSON`), `erp.fiscal_period_closes` 유니크 잠금, `ensure_period_open()`(`HTTP 409`), `SY-007` 감사로그 / `FI-007` 월말마감 UI
@@ -57,6 +57,10 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Wave AH — 원가 마감 검증 0원 대사**: `GET /costing/close-verify`(원가·배부·차이 대사)
 - **Wave AI — 헤더 단축키 안내 배지(`?`)**: `? 단축키` 클릭으로 치트시트 모달 즉시 호출
 - **Wave AJ — 중요 마스터 접근 이력 (`0032`)**: `GET/POST /system/access-logs`(`master_access_logs`)
+- **Wave AK — 기준정보 변경 요청 승인 큐 (`0033`)**: `GET/POST /system/change-requests`, `POST .../decide`
+- **Wave AL — 설비·금형 상각비 작업장 배부 · 가동률**: `POST /costing/equipment-allocate`
+- **Wave AM — `SmartGrid` 행 복제/초기화 · `ListReport` `#` 행 번호**: 일괄 편집·조회 UX 보강
+- **Wave AN — 거점별 세금코드 매핑 마스터 (`0033`)**: `GET/POST /finance/tax-codes`(`KR_VAT_10` 우선)
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템

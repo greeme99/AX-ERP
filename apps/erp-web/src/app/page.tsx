@@ -79,6 +79,11 @@ import {
   CostCloseVerifyPanel,
   ShortcutHintBadge,
 } from "@/components/WaveAGAJPanels";
+import {
+  ChangeRequestPanel,
+  EquipmentAllocPanel,
+  TaxCodeMasterPanel,
+} from "@/components/WaveAKANPanels";
 
 interface Paged<T> {
   items: T[];
@@ -1977,6 +1982,7 @@ export default function ErpShellPage() {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">집계 생산실적 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.resultCount ?? 0}건</div></div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">기말 재공품(WIP) 평가 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{wipRows.length}건</div></div>
               </div>
+              <EquipmentAllocPanel token={token} />
               <CostCloseVerifyPanel token={token} companyCode={companyCode} periodKey={period} />
               <BudgetControlPanel token={token} companyCode={companyCode} periodKey={period} />
               <PpvSimulatorPanel token={token} companyCode={companyCode} />
@@ -1988,6 +1994,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "finance" && subKey === "arap" && (
             <div className="space-y-4">
+              <TaxCodeMasterPanel token={token} companyCode={companyCode} />
               <BankReconcilePanel token={token} companyCode={companyCode} />
               <VatSummaryPanel token={token} companyCode={companyCode} periodKey={period} />
               <ArApClearingPanel token={token} companyCode={companyCode} periodKey={period} />
@@ -2517,6 +2524,7 @@ export default function ErpShellPage() {
               <div className="space-y-3">
                 <AuditBundleButton token={token} companyCode={companyCode} periodKey={period} />
                 <AccessLogsPanel token={token} companyCode={companyCode} />
+                <ChangeRequestPanel token={token} companyCode={companyCode} />
                 <ListReport
                   title="감사로그 (SY-007 · before/after 추적)"
                   filterText={filterText}
