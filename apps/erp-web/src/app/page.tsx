@@ -120,6 +120,11 @@ import {
   SalesFunnelPanel,
 } from "@/components/Batch4GapPanels";
 import {
+  ChannelAnalyticsPanel,
+  InspectionSummaryPanel,
+  TraceSummaryPanel,
+} from "@/components/Batch5GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1697,6 +1702,7 @@ export default function ErpShellPage() {
                 </div>
               </div>
               <SalesFunnelPanel token={token} companyCode={companyCode} />
+              <ChannelAnalyticsPanel token={token} companyCode={companyCode} />
               <ListReport
                 title={`채널별 수주 상세 (SD-007 · MCTA · ${channelFilter === "ALL" ? "전체" : channelFilter})`}
                 filterText={filterText}
@@ -2676,6 +2682,7 @@ export default function ErpShellPage() {
           {!selectedObj && tab === "quality" && ["iqc", "ipqc", "oqc", "ncr"].includes(subKey) && (
             <div className="space-y-4">
               {subKey === "ncr" && <NcrSummaryPanel token={token} />}
+              {(subKey === "iqc" || subKey === "ipqc" || subKey === "oqc") && <InspectionSummaryPanel token={token} />}
               <ListReport
                 title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
                 filterText={filterText}
@@ -2874,6 +2881,18 @@ export default function ErpShellPage() {
           {/* QM-011 추적성 조회(Genealogy) 실기능 */}
           {!selectedObj && tab === "quality" && subKey === "audittrail" && (
             <div className="space-y-4">
+              <TraceSummaryPanel
+                token={token}
+                companyCode={companyCode}
+                onPickLot={(lotNo) => {
+                  setTraceKey(lotNo);
+                  if (!token) return;
+                  setError("");
+                  erpFetch<any[]>(`/api/v1/trace/genealogy/${encodeURIComponent(lotNo)}`, {}, token)
+                    .then((res) => setTraceRows(Array.isArray(res) ? res : []))
+                    .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                }}
+              />
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
