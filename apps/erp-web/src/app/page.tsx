@@ -103,6 +103,11 @@ import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
+import {
+  CompanyHealthPanel,
+  CostAnomalyPanel,
+  IntegrityCheckPanel,
+} from "@/components/OpsWave2Panels";
 
 interface Paged<T> {
   items: T[];
@@ -2161,6 +2166,7 @@ export default function ErpShellPage() {
                 </div>
               </div>
               <KpiSnapshotPanel token={token} companyCode={companyCode} periodKey={period} />
+              <CostAnomalyPanel token={token} companyCode={companyCode} />
               <CarryForwardPanel token={token} companyCode={companyCode} periodKey={period} />
               <ClosingChecklistPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport
@@ -2620,6 +2626,8 @@ export default function ErpShellPage() {
                 <OutboxHealthPanel token={token} />
                 <OutboxDlqRetryPanel token={token} />
                 <OutboxDlqConsolePanel token={token} />
+                <IntegrityCheckPanel token={token} companyCode={companyCode} plantCode={plantCode} />
+                <CompanyHealthPanel token={token} />
                 <ConsolidatedAuditPanel token={token} />
                 <ListReport
                   title="감사로그 (SY-007 · before/after 추적)"

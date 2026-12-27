@@ -1,0 +1,313 @@
+// Ops Wave 2 UI Panels: Daily Integrity Checks, Cost Anomaly Detection & Multi-Company Health
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { erpFetch } from "../lib/api";
+
+const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("ko-KR");
+
+const STATUS_BADGE: Record<string, string> = {
+  OK: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  WARN: "bg-amber-50 text-amber-700 border-amber-200",
+  ERROR: "bg-rose-50 text-rose-700 border-rose-200",
+  NONE: "bg-slate-50 text-slate-500 border-slate-200",
+};
+
+export function IntegrityCheckPanel({
+  token,
+  companyCode,
+  plantCode,
+}: {
+  token: string | null;
+  companyCode: string;
+  plantCode: string;
+}) {
+  const [rows, setRows] = useState<any[]>([]);
+  const [msg, setMsg] = useState("");
+  const [running, setRunning] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await erpFetch<any[]>(
+        `/api/v1/system/integrity-checks?companyCode=${encodeURIComponent(companyCode)}&limit=10`,
+        {},
+        token,
+      );
+      setRows(Array.isArray(res) ? res : []);
+    } catch {
+      // silent
+    }
+  }, [token, companyCode]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function runCheck() {
+    if (!token) return;
+    setRunning(true);
+    setMsg("");
+    try {
+      const res = await erpFetch<any>(
+        "/api/v1/system/integrity-checks",
+        { method: "POST", body: JSON.stringify({ companyCode, plantCode }) },
+        token,
+      );
+      setMsg(`점검 완료: ${res?.overallStatus ?? "OK"}`);
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-xs font-bold text-slate-900">
+          일일 데이터 정합성 점검 이력 (Ops Wave 2)
+        </h3>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={!token || running}
+            onClick={() => void runCheck()}
+            className="rounded bg-tabactive px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+          >
+            {running ? "점검 중..." : "정합성 점검 실행"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            새로고침
+          </button>
+        </div>
+      </div>
+      {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+              <th className="py-1.5 pr-2">시각</th>
+              <th className="py-1.5 pr-2">상태</th>
+              <th className="py-1.5 pr-2 text-right">음수재고</th>
+              <th className="py-1.5 pr-2 text-right">불균형전표</th>
+              <th className="py-1.5 pr-2 text-right">만료예약</th>
+              <th className="py-1.5 pr-2 text-right">Outbox대기</th>
+              <th className="py-1.5 text-right">DLQ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-slate-100">
+                <td className="py-1.5 pr-2 text-[11px] text-slate-600">
+                  {String(r.checkedAt ?? "").slice(0, 19).replace("T", " ")}
+                </td>
+                <td className="py-1.5 pr-2">
+                  <span
+                    className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                      STATUS_BADGE[r.overallStatus] ?? STATUS_BADGE.NONE
+                    }`}
+                  >
+                    {r.overallStatus}
+                  </span>
+                </td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.negativeInventoryCount)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.unbalancedJournalCount)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.staleReservationCount)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.outboxPendingCount)}</td>
+                <td className="py-1.5 text-right">{fmt(r.outboxDlqCount)}</td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-3 text-center text-[11px] text-slate-400">
+                  실행된 정합성 점검 이력이 없습니다.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function CompanyHealthPanel({ token }: { token: string | null }) {
+  const [rows, setRows] = useState<any[]>([]);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await erpFetch<any[]>("/api/v1/system/company-health", {}, token);
+      setRows(Array.isArray(res) ? res : []);
+    } catch {
+      // silent
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-xs font-bold text-slate-900">법인별 운영 헬스 비교 (Ops Wave 2)</h3>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+        >
+          새로고침
+        </button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+              <th className="py-1.5 pr-2">법인</th>
+              <th className="py-1.5 pr-2 text-right">미결 AR</th>
+              <th className="py-1.5 pr-2 text-right">미결 AP</th>
+              <th className="py-1.5 pr-2 text-right">음수재고(전사)</th>
+              <th className="py-1.5 pr-2 text-right">Outbox 대기</th>
+              <th className="py-1.5 pr-2 text-right">DLQ</th>
+              <th className="py-1.5">최근 점검</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.companyCode} className="border-b border-slate-100">
+                <td className="py-1.5 pr-2 font-bold text-slate-800">{r.companyCode}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.openArAmount)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.openApAmount)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.negativeInventoryCount)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.outboxPendingCount)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.outboxDlqCount)}</td>
+                <td className="py-1.5">
+                  <span
+                    className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                      STATUS_BADGE[r.lastCheckStatus] ?? STATUS_BADGE.NONE
+                    }`}
+                  >
+                    {r.lastCheckStatus}
+                  </span>
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-3 text-center text-[11px] text-slate-400">
+                  조회할 법인 운영 데이터가 없습니다.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function CostAnomalyPanel({
+  token,
+  companyCode,
+}: {
+  token: string | null;
+  companyCode: string;
+}) {
+  const [thresholdPct, setThresholdPct] = useState("10");
+  const [rows, setRows] = useState<any[]>([]);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const th = Number(thresholdPct) || 10;
+      const res = await erpFetch<{ items?: any[] }>(
+        `/api/v1/finance/cost-anomalies?companyCode=${encodeURIComponent(companyCode)}&thresholdPct=${th}`,
+        {},
+        token,
+      );
+      setRows(Array.isArray(res?.items) ? res.items : []);
+    } catch {
+      // silent
+    }
+  }, [token, companyCode, thresholdPct]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-bold text-slate-900">
+          원가 · 수익성 이상 징후 탐지 (Ops Wave 2)
+        </h3>
+        <div className="flex items-center gap-1.5 text-xs">
+          <label className="flex items-center gap-1 text-[11px] text-slate-600">
+            임계치(%)
+            <input
+              type="number"
+              min={0}
+              max={500}
+              value={thresholdPct}
+              onChange={(e) => setThresholdPct(e.target.value)}
+              className="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-right text-xs"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            조회
+          </button>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 text-[11px] text-slate-500">
+              <th className="py-1.5 pr-2">기간</th>
+              <th className="py-1.5 pr-2">품목 ID</th>
+              <th className="py-1.5 pr-2">유형</th>
+              <th className="py-1.5 pr-2 text-right">표준단가</th>
+              <th className="py-1.5 pr-2 text-right">실제단가</th>
+              <th className="py-1.5 pr-2 text-right">총차이</th>
+              <th className="py-1.5 text-right">차이율(%)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-slate-100">
+                <td className="py-1.5 pr-2">{r.periodKey}</td>
+                <td className="py-1.5 pr-2 font-mono text-[11px]">{String(r.itemId).slice(0, 8)}</td>
+                <td className="py-1.5 pr-2">
+                  <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                    {r.anomalyType}
+                  </span>
+                </td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.stdPrice)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.actualPrice)}</td>
+                <td className="py-1.5 pr-2 text-right">{fmt(r.totalVariance)}</td>
+                <td className="py-1.5 text-right font-semibold text-rose-600">{r.variancePct}%</td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-3 text-center text-[11px] text-slate-400">
+                  임계치({thresholdPct}%)를 초과하는 원가 이상 징후가 없습니다.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
