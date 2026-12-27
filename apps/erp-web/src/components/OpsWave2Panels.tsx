@@ -325,6 +325,11 @@ export function CompanyHealthPanel({ token }: { token: string | null }) {
                 <td className="py-1.5 pr-2 text-right">{fmt(r.outboxDlqCount)}</td>
                 <td className="py-1.5">
                   <span
+                    title={
+                      r.lastCheckedAt
+                        ? `최근 점검: ${String(r.lastCheckedAt).slice(0, 19).replace("T", " ")}`
+                        : "아직 실행된 점검 이력이 없습니다"
+                    }
                     className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${
                       STATUS_BADGE[r.lastCheckStatus] ?? STATUS_BADGE.NONE
                     }`}
@@ -413,7 +418,7 @@ export function CostAnomalyPanel({
     <div id="fin-cost-anomaly" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          원가 · 수익성 이상 징후 탐지 (Ops Wave 2·6)
+          원가 · 수익성 이상 징후 탐지 (Ops Wave 2·6·19)
         </h3>
         <div className="flex items-center gap-2 text-xs">
           <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-600">
@@ -442,7 +447,7 @@ export function CostAnomalyPanel({
             type="button"
             onClick={() =>
               downloadCsv(
-                `cost-anomalies-${companyCode}.csv`,
+                `cost-anomalies-${companyCode}-${periodKey || "ALL"}.csv`,
                 ["기간", "품목ID", "유형", "표준단가", "실제단가", "총차이", "차이율(%)", "확인시각"],
                 rows.map((r) => [
                   r.periodKey,
@@ -466,6 +471,17 @@ export function CostAnomalyPanel({
             className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
           >
             조회
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setThresholdPct("10");
+              setOnlyUnacked(false);
+              setPeriodKey("");
+            }}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            초기화
           </button>
         </div>
       </div>

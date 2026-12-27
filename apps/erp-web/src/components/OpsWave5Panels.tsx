@@ -61,7 +61,10 @@ export function AuditLogSearchPanel({
     <div id="ops-audit-search" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          감사로그 다중 필터 검색 (Ops Wave 5)
+          감사로그 다중 필터 검색 (Ops Wave 5·19)
+          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+            {rows.length}건
+          </span>
         </h3>
         <button
           type="button"
