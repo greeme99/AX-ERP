@@ -105,6 +105,11 @@ import {
   ProcurementAnalyticsPanel,
 } from "@/components/Batch1GapPanels";
 import {
+  SopAccuracyPanel,
+  SubcontractLifecyclePanel,
+  UdiCompliancePanel,
+} from "@/components/Batch2GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1806,21 +1811,24 @@ export default function ErpShellPage() {
             />
           )}
           {!selectedObj && tab === "production" && subKey === "sop" && (
-            <ListReport
-              title="SCM 수요/공급계획 (PP-004 · MD61)"
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(sopRows)}
-              rowKey={(r) => `${r.itemId}-${r.periodKey ?? ""}`}
-              emptyMessage={emptyText}
-              columns={[
-                { key: "p", header: "기간", render: (r) => r.periodKey ?? "-" },
-                { key: "it", header: "품목 ID", render: (r) => r.itemId ?? "-" },
-                { key: "d", header: "수요", align: "right", render: (r) => r.demandQty ?? r.forecastQty ?? "-" },
-                { key: "s", header: "공급", align: "right", render: (r) => r.supplyQty ?? "-" },
-                { key: "g", header: "과부족", align: "right", render: (r) => r.gapQty ?? "-" },
-              ]}
-            />
+            <div className="space-y-4">
+              <SopAccuracyPanel token={token} companyCode={companyCode} itemsRef={itemsRef} />
+              <ListReport
+                title="SCM 수요/공급계획 (PP-004 · MD61)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(sopRows)}
+                rowKey={(r) => `${r.itemId}-${r.periodKey ?? ""}`}
+                emptyMessage={emptyText}
+                columns={[
+                  { key: "p", header: "기간", render: (r) => r.periodKey ?? "-" },
+                  { key: "it", header: "품목 ID", render: (r) => r.itemId ?? "-" },
+                  { key: "d", header: "수요", align: "right", render: (r) => r.demandQty ?? r.forecastQty ?? "-" },
+                  { key: "s", header: "공급", align: "right", render: (r) => r.supplyQty ?? "-" },
+                  { key: "g", header: "과부족", align: "right", render: (r) => r.gapQty ?? "-" },
+                ]}
+              />
+            </div>
           )}
 
           {/* 4. 구매·자재 */}
@@ -2069,6 +2077,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "quality" && subKey === "udi" && (
             <div className="space-y-4">
+              <UdiCompliancePanel token={token} companyCode={companyCode} />
               <UdiLabelsPanel token={token} companyCode={companyCode} />
               <ListReport title="UDI 메타 (QM-003 · MFDS)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(udis)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "a", header: "규제기관", render: (r) => r.authority }, { key: "d", header: "UDI-DI", render: (r) => r.udiDi }, { key: "s", header: "시리얼", render: (r) => r.serialNo ?? "-" }]} />
             </div>
@@ -2584,20 +2593,11 @@ export default function ErpShellPage() {
             <ListReport title="출하·송장 (SD-008 · VF01)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesOrders.filter((r) => ["CONFIRMED", "PARTIALLY_ISSUED", "ISSUED", "SHIPPED"].includes(r.status)))} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "수주번호", render: (r) => r.orderNo }, { key: "ch", header: "채널", render: (r) => r.channel ?? "B2B_CRM" }, { key: "st", header: "출하상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div className="flex gap-1">{r.status === "ISSUED" && <button type="button" onClick={() => void runAction("송장 청구", `/api/v1/invoices`, { salesOrderId: r.id })} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">청구</button>}<button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700">거래명세서 인쇄</button></div> }]} />
           )}
           {!selectedObj && tab === "production" && subKey === "subcontract" && (
-            <ListReport
-              title="외주 관리 (PP-008 · 사급/유상 · Wave F)"
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(subcontracts)}
-              rowKey={(r) => r.id}
-              emptyMessage={token ? "등록된 외주 오더가 없습니다." : emptyText}
-              columns={[
-                { key: "no", header: "외주번호", render: (r) => r.subNo },
-                { key: "t", header: "구분", render: (r) => r.supplyType },
-                { key: "q", header: "수량", align: "right", render: (r) => r.qty },
-                { key: "f", header: "가공비", align: "right", render: (r) => Number(r.processingFee).toLocaleString("ko-KR") },
-                { key: "st", header: "상태", render: (r) => r.status },
-              ]}
+            <SubcontractLifecyclePanel
+              token={token}
+              companyCode={companyCode}
+              subcontracts={subcontracts}
+              onReload={() => void loadTab("production")}
             />
           )}
           {!selectedObj && tab === "production" && ["forecast", "mps", "mes"].includes(subKey) && (
