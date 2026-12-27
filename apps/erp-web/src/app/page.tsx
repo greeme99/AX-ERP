@@ -135,6 +135,11 @@ import {
   SmartGridShortcutBar,
 } from "@/components/Batch7GapPanels";
 import {
+  OpsReadinessPanel,
+  PricePolicyHealthPanel,
+  ProcurementSpendSummaryPanel,
+} from "@/components/Batch8GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1627,6 +1632,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "sales" && subKey === "prices" && (
             <div className="space-y-4">
+              <PricePolicyHealthPanel token={token} companyCode={companyCode} />
               <PriceConditionPanel token={token} companyCode={companyCode} pricePolicies={pricePolicies} itemsRef={itemsRef} customers={customers} />
               <ListReport title="가격정책 (SD-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(pricePolicies)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "p", header: "단가", align: "right", render: (r) => r.unitPrice }, { key: "c", header: "통화", render: (r) => r.currency }]} />
             </div>
@@ -2053,6 +2059,7 @@ export default function ErpShellPage() {
                   <div className="mt-1 text-2xl font-bold tabular-nums">{vendorEvals.length}건</div>
                 </div>
               </div>
+              <ProcurementSpendSummaryPanel token={token} companyCode={companyCode} />
               <ProcurementAnalyticsPanel token={token} companyCode={companyCode} />
             </div>
           )}
@@ -2810,6 +2817,7 @@ export default function ErpShellPage() {
           {!selectedObj && tab === "system" && ["roles", "codes", "audit"].includes(subKey) && (
             subKey === "audit" ? (
               <div className="space-y-3">
+                <OpsReadinessPanel token={token} companyCode={companyCode} />
                 <AuditBundleButton token={token} companyCode={companyCode} periodKey={period} />
                 <AccessLogsPanel token={token} companyCode={companyCode} />
                 <ChangeRequestPanel token={token} companyCode={companyCode} />
