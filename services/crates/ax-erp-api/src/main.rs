@@ -8,6 +8,7 @@ mod platform_ext;
 mod procurement;
 mod production;
 mod quality;
+mod waves_bc;
 
 use std::{collections::HashMap, net::SocketAddr, str::FromStr};
 
@@ -137,6 +138,7 @@ async fn main() {
         .merge(enterprise::routes())
         .merge(platform_ext::routes())
         .merge(costing::routes())
+        .merge(waves_bc::routes())
         .merge(dashboard::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));
 

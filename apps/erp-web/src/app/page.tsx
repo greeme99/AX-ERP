@@ -38,6 +38,7 @@ import { ALL_SUB_ITEMS, DOMAIN_MENUS, DomainTab, RecentEntry } from "@/lib/menu"
 import { consumePkceCallback, getStoredToken, setStoredToken, startPkceLogin } from "@/lib/sso";
 import { ListReport } from "@/components/ListReport";
 import { ObjectPage } from "@/components/ObjectPage";
+import { SmartGrid } from "@/components/SmartGrid";
 
 interface Paged<T> {
   items: T[];
@@ -132,6 +133,15 @@ export default function ErpShellPage() {
   const [hrSummary, setHrSummary] = useState<{ employees: any[]; departments: any[] }>({ employees: [], departments: [] });
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [closedPeriods, setClosedPeriods] = useState<any[]>([]);
+  const [transfers, setTransfers] = useState<any[]>([]);
+  const [consolidatedTb, setConsolidatedTb] = useState<any>(null);
+  const [costVariances, setCostVariances] = useState<any[]>([]);
+  const [soGrid, setSoGrid] = useState<Record<string, string>[]>([{ channel: "B2B_CRM", ref: "", qty: "1", price: "10000" }]);
+  const [poGrid, setPoGrid] = useState<Record<string, string>[]>([{ poType: "GENERAL", qty: "1", price: "5000" }]);
+  const [jeGrid, setJeGrid] = useState<Record<string, string>[]>([
+    { accountCode: "1100", debit: "10000", credit: "0", memo: "차변" },
+    { accountCode: "4100", debit: "0", credit: "10000", memo: "대변" },
+  ]);
   const [salesQuotes, setSalesQuotes] = useState<any[]>([]);
   const [salesReturns, setSalesReturns] = useState<any[]>([]);
   const [pricePolicies, setPricePolicies] = useState<any[]>([]);
@@ -263,7 +273,7 @@ export default function ErpShellPage() {
         setUdis(u);
         setItemsRef(Array.isArray(it) ? it : []);
       } else if (nextTab === "finance") {
-        const [tb, vat, fx, cr, ar, ap, cp] = await Promise.all([
+        const [tb, vat, fx, cr, ar, ap, cp, ctb, cv, it] = await Promise.all([
           erpFetch<any[]>("/api/v1/finance/trial-balance", {}, activeToken),
           erpFetch<any>("/api/v1/finance/vat-summary", {}, activeToken),
           erpFetch<any[]>("/api/v1/finance/exchange-rates", {}, activeToken),
@@ -271,6 +281,9 @@ export default function ErpShellPage() {
           erpFetch<any[]>("/api/v1/finance/ar", {}, activeToken).catch(() => []),
           erpFetch<any[]>("/api/v1/finance/ap", {}, activeToken).catch(() => []),
           erpFetch<any[]>(`/api/v1/finance/periods?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
+          erpFetch<any>("/api/v1/finance/consolidated-tb", {}, activeToken).catch(() => null),
+          erpFetch<any[]>(`/api/v1/costing/variances?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
         ]);
         setTrialBalance(tb);
         setVatSummary(vat);
@@ -279,17 +292,26 @@ export default function ErpShellPage() {
         setArEntries(Array.isArray(ar) ? ar : []);
         setApEntries(Array.isArray(ap) ? ap : []);
         setClosedPeriods(Array.isArray(cp) ? cp : []);
+        setConsolidatedTb(ctb);
+        setCostVariances(Array.isArray(cv) ? cv : []);
+        setItemsRef(Array.isArray(it) ? it : []);
       } else if (nextTab === "logistics") {
-        const [so, inv, rma, po] = await Promise.all([
+        const [so, inv, rma, po, tr, it, wh] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/sales-orders?page=1&size=50", {}, activeToken),
           erpFetch<any[]>("/api/v1/inventory", {}, activeToken),
           erpFetch<any[]>("/api/v1/sales-returns", {}, activeToken),
           erpFetch<Paged<any>>("/api/v1/purchase-orders?page=1&size=50", {}, activeToken),
+          erpFetch<any[]>(`/api/v1/logistics/transfers?companyCode=${companyCode}`, {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/items", {}, activeToken).catch(() => []),
+          erpFetch<any[]>("/api/v1/warehouses", {}, activeToken).catch(() => []),
         ]);
         setSalesOrders(so.items ?? []);
         setInventoryRows(inv);
         setSalesReturns(rma);
         setPurchaseOrders(po.items ?? []);
+        setTransfers(Array.isArray(tr) ? tr : []);
+        setItemsRef(Array.isArray(it) ? it : []);
+        setWarehousesRef(Array.isArray(wh) ? wh : []);
       } else if (nextTab === "hr") {
         const [ap, snap, hr] = await Promise.all([
           erpFetch<any[]>(`/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`, {}, activeToken),
@@ -1174,6 +1196,39 @@ export default function ErpShellPage() {
                   <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">수주 저장</button>
                 </form>
               )}
+              <SmartGrid
+                title="수주 다중행 빠른 입력 (SD-001 · 더존형 SmartGrid)"
+                hint="Excel에서 [채널, 참조번호, 수량, 단가] 복사 후 붙여넣기(Ctrl+V) · Enter/방향키 이동"
+                columns={[
+                  { key: "channel", label: "채널", placeholder: "B2B_CRM" },
+                  { key: "ref", label: "채널참조번호", placeholder: "EXT-001" },
+                  { key: "qty", label: "수량", type: "number", align: "right" },
+                  { key: "price", label: "단가", type: "number", align: "right" },
+                ]}
+                rows={soGrid}
+                onChange={setSoGrid}
+                disabled={!token}
+                onSave={async (rows) => {
+                  const custId = customers[0]?.id;
+                  const item = itemsRef[0];
+                  if (!custId || !item) return setError("고객과 품목이 로드된 후 실행하세요.");
+                  for (const r of rows) {
+                    await erpFetch("/api/v1/sales-orders", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        customerId: custId,
+                        companyCode,
+                        channel: (r.channel || "B2B_CRM").toUpperCase(),
+                        channelRefNo: r.ref || undefined,
+                        currency: "KRW",
+                        lines: [{ lineNo: 1, itemId: item.itemId, quantity: Number(r.qty || 1), uom: item.baseUom || "EA", unitPrice: Number(r.price || 0) }],
+                      }),
+                    }, token);
+                  }
+                  notify(`수주 일괄 등록 완료 (${rows.length}건)`);
+                  await loadTab("sales");
+                }}
+              />
               <ListReport
                 title="수주 목록 (SD-001 · 전채널 통합)"
                 filterText={filterText}
@@ -1513,6 +1568,37 @@ export default function ErpShellPage() {
                   <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">PO 저장</button>
                 </form>
               )}
+              <SmartGrid
+                title="발주 다중행 빠른 입력 (MM-001 · 더존형 SmartGrid)"
+                hint="Excel에서 [유형, 수량, 단가] 복사 후 붙여넣기(Ctrl+V) · Enter/방향키 이동"
+                columns={[
+                  { key: "poType", label: "유형", placeholder: "GENERAL" },
+                  { key: "qty", label: "수량", type: "number", align: "right" },
+                  { key: "price", label: "단가", type: "number", align: "right" },
+                ]}
+                rows={poGrid}
+                onChange={setPoGrid}
+                disabled={!token}
+                onSave={async (rows) => {
+                  const vId = vendors[0]?.id;
+                  const item = itemsRef[0];
+                  if (!vId || !item) return setError("공급사와 품목이 로드된 후 실행하세요.");
+                  for (const r of rows) {
+                    await erpFetch("/api/v1/purchase-orders", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        vendorId: vId,
+                        poType: (r.poType || "GENERAL").toUpperCase(),
+                        companyCode,
+                        currency: "KRW",
+                        lines: [{ lineNo: 1, itemId: item.itemId, orderedQty: Number(r.qty || 1), uom: item.baseUom || "EA", unitPrice: Number(r.price || 0) }],
+                      }),
+                    }, token);
+                  }
+                  notify(`발주 일괄 등록 완료 (${rows.length}건)`);
+                  await loadTab("procurement");
+                }}
+              />
               <ListReport title="발주 목록 (MM-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders)} rowKey={(r) => r.id} onSelectRow={(r) => setSelectedObj({ title: r.poNo, docStatus: r.status, approvalStatus: r.approvalStatus, data: r })} emptyMessage={emptyText} onExportCsv={() => downloadCsv("purchase-orders.csv", ["발주번호", "유형", "상태", "통화"], purchaseOrders.map((r) => [r.poNo, r.poType, r.status, r.currency]))} columns={[{ key: "no", header: "발주번호", render: (r) => r.poNo }, { key: "t", header: "유형", render: (r) => r.poType }, { key: "st", header: "상태", render: (r) => r.status }, { key: "act", header: "액션", render: (r) => <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>{r.status === "DRAFT" && <button type="button" onClick={() => void runAction("발주 승인", `/api/v1/purchase-orders/${r.id}/approve`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">승인</button>}<button type="button" onClick={() => window.print()} className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-50">발주서 인쇄</button></div> }]} />
             </div>
           )}
@@ -1672,7 +1758,36 @@ export default function ErpShellPage() {
 
           {/* 6. 재무·원가 */}
           {!selectedObj && tab === "finance" && subKey === "tb" && (
-            <ListReport title="시산표 (FI-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(trialBalance)} rowKey={(r) => r.accountCode} emptyMessage={emptyText} onExportCsv={() => downloadCsv("trial-balance.csv", ["계정코드", "계정명", "유형", "잔액"], trialBalance.map((r) => [r.accountCode, r.accountName, r.accountType, r.balance]))} columns={[{ key: "c", header: "계정코드", render: (r) => r.accountCode }, { key: "n", header: "계정명", render: (r) => r.accountName }, { key: "t", header: "유형", render: (r) => r.accountType }, { key: "b", header: "잔액", align: "right", render: (r) => r.balance }]} />
+            <div className="space-y-4">
+              <SmartGrid
+                title="전표 다중라인 입력 (FI-001 · 더존형 SmartGrid)"
+                hint="Enter/Tab/방향키 이동 · Excel 복사(Ctrl+C) 후 붙여넣기(Ctrl+V) 지원"
+                columns={[
+                  { key: "accountCode", label: "계정코드", placeholder: "1100" },
+                  { key: "debit", label: "차변", type: "number", align: "right" },
+                  { key: "credit", label: "대변", type: "number", align: "right" },
+                  { key: "memo", label: "적요", placeholder: "적요 입력" },
+                ]}
+                rows={jeGrid}
+                onChange={setJeGrid}
+                disabled={!token}
+                onSave={async (rows) => {
+                  const dr = rows.reduce((a, r) => a + Number(r.debit || 0), 0);
+                  const cr = rows.reduce((a, r) => a + Number(r.credit || 0), 0);
+                  if (dr !== cr || dr === 0) {
+                    setError(`차대변 불일치 (차변 ${dr.toLocaleString()} ≠ 대변 ${cr.toLocaleString()})`);
+                    return;
+                  }
+                  await runAction("전표 저장", "/api/v1/finance/journal-entries", {
+                    companyCode,
+                    entryDate: new Date().toISOString().slice(0, 10),
+                    description: "SmartGrid 일괄 전표",
+                    lines: rows.map((r) => ({ accountCode: r.accountCode, debit: Number(r.debit || 0), credit: Number(r.credit || 0), description: r.memo || undefined })),
+                  });
+                }}
+              />
+              <ListReport title="시산표 (FI-001)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(trialBalance)} rowKey={(r) => r.accountCode} emptyMessage={emptyText} onExportCsv={() => downloadCsv("trial-balance.csv", ["계정코드", "계정명", "유형", "잔액"], trialBalance.map((r) => [r.accountCode, r.accountName, r.accountType, r.balance]))} columns={[{ key: "c", header: "계정코드", render: (r) => r.accountCode }, { key: "n", header: "계정명", render: (r) => r.accountName }, { key: "t", header: "유형", render: (r) => r.accountType }, { key: "b", header: "잔액", align: "right", render: (r) => r.balance }]} />
+            </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "vat" && (
             vatSummary ? (
@@ -1689,7 +1804,42 @@ export default function ErpShellPage() {
             <ListReport title="환율·다통화 (FI-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(fxRates)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "b", header: "통화쌍", render: (r) => `${r.baseCurrency}/${r.quoteCurrency}` }, { key: "r", header: "환율", align: "right", render: (r) => r.rate }, { key: "d", header: "기준일", render: (r) => r.rateDate }]} />
           )}
           {!selectedObj && tab === "finance" && subKey === "costing" && (
-            <ListReport title="원가 실행 (FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costRuns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "t", header: "유형", render: (r) => r.costType }, { key: "a", header: "합계", align: "right", render: (r) => r.totalCost }]} />
+            <div className="space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const item = itemsRef.find((i) => i.itemId === formState.costItem) || itemsRef[0];
+                  if (!item) return setError("품목을 먼저 선택하세요.");
+                  void runAction("원가 실행 및 차이분석", "/api/v1/costing/runs/execute", {
+                    companyCode,
+                    periodKey: period,
+                    allocationBasis: formState.costBasis || "LABOR_HOUR",
+                    poolOverhead: Number(formState.costOh || 100000),
+                    totalDriver: Number(formState.costDriver || 100),
+                    itemId: item.itemId,
+                    stdQty: Number(formState.costStdQty || 100),
+                    actualQty: Number(formState.costActQty || 105),
+                    stdPrice: Number(formState.costStdPrice || 1000),
+                    actualPrice: Number(formState.costActPrice || 1020),
+                  });
+                }}
+                className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-6"
+              >
+                <select value={formState.costItem || ""} onChange={(e) => setFormState((s) => ({ ...s, costItem: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                  {itemsRef.map((it) => <option key={it.itemId} value={it.itemId}>{it.itemCode}</option>)}
+                </select>
+                <select value={formState.costBasis || "LABOR_HOUR"} onChange={(e) => setFormState((s) => ({ ...s, costBasis: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                  <option value="LABOR_HOUR">배부: LABOR_HOUR</option>
+                  <option value="QTY">배부: QTY</option>
+                </select>
+                <input type="number" placeholder="제조경비 합계" value={formState.costOh || "100000"} onChange={(e) => setFormState((s) => ({ ...s, costOh: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                <input type="number" placeholder="배부기준 합계" value={formState.costDriver || "100"} onChange={(e) => setFormState((s) => ({ ...s, costDriver: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                <input type="number" placeholder="실제수량" value={formState.costActQty || "105"} onChange={(e) => setFormState((s) => ({ ...s, costActQty: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">원가 실행</button>
+              </form>
+              <ListReport title="단가/수량 차이분석 (영림원 원가 엔진 · FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costVariances)} rowKey={(r) => r.id} emptyMessage={token ? "원가 실행 결과가 없습니다." : emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "pv", header: "단가차이", align: "right", render: (r) => Number(r.priceVariance).toLocaleString("ko-KR") }, { key: "uv", header: "수량차이", align: "right", render: (r) => Number(r.usageVariance).toLocaleString("ko-KR") }, { key: "tv", header: "총차이", align: "right", render: (r) => <span className="font-bold">{Number(r.totalVariance).toLocaleString("ko-KR")}</span> }]} />
+              <ListReport title="원가 실행 이력 (FI-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(costRuns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "기간", render: (r) => r.periodKey }, { key: "t", header: "유형", render: (r) => r.costType }, { key: "a", header: "합계", align: "right", render: (r) => Number(r.totalCost).toLocaleString("ko-KR") }]} />
+            </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "arap" && (
             <div className="space-y-4">
@@ -1783,18 +1933,34 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "statements" && (
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-              {["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"].map((t) => {
-                const total = trialBalance
-                  .filter((r) => r.accountType === t)
-                  .reduce((acc, r) => acc + Number(r.balance || 0), 0);
-                return (
-                  <div key={t} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="text-xs font-semibold text-slate-500">{t}</div>
-                    <div className="mt-1 text-lg font-bold tabular-nums">{total.toLocaleString("ko-KR")}</div>
-                  </div>
-                );
-              })}
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+                {["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"].map((t) => {
+                  const total = trialBalance
+                    .filter((r) => r.accountType === t)
+                    .reduce((acc, r) => acc + Number(r.balance || 0), 0);
+                  return (
+                    <div key={t} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                      <div className="text-xs font-semibold text-slate-500">{t}</div>
+                      <div className="mt-1 text-lg font-bold tabular-nums">{total.toLocaleString("ko-KR")}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              <ListReport
+                title={`KRW 환산 연결 시산표 (FI-008 · 기준통화 ${consolidatedTb?.baseCurrency ?? "KRW"})`}
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(consolidatedTb?.items ?? trialBalance)}
+                rowKey={(r) => r.accountCode}
+                emptyMessage={emptyText}
+                columns={[
+                  { key: "c", header: "계정코드", render: (r) => r.accountCode },
+                  { key: "n", header: "계정명", render: (r) => r.accountName },
+                  { key: "t", header: "유형", render: (r) => r.accountType },
+                  { key: "b", header: "환산잔액 (KRW)", align: "right", render: (r) => Number(r.balanceKrw ?? r.balance ?? 0).toLocaleString("ko-KR") },
+                ]}
+              />
             </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "journals" && (
@@ -2081,6 +2247,63 @@ export default function ErpShellPage() {
               <ListReport title="판매거점 재고 (LE-001 · MMBEH)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고/거점", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
             ) : subKey === "rma" ? (
               <ListReport title="반품·RMA (LE-005 · VA05L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "rs", header: "사유", render: (r) => r.reason ?? "-" }, { key: "st", header: "상태", render: (r) => r.status }]} />
+            ) : subKey === "globaltransfer" ? (
+              <div className="space-y-4">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const item = itemsRef.find((i) => i.itemId === formState.trItem) || itemsRef[0];
+                    if (!item) return setError("품목을 먼저 선택하세요.");
+                    void runAction("이전오더 생성", "/api/v1/logistics/transfers", {
+                      companyCode,
+                      fromPlantCode: plantCode,
+                      toPlantCode: formState.trToPlant || "P02",
+                      fromWarehouseCode: formState.trFromWh || "WH-FG-01",
+                      toWarehouseCode: formState.trToWh || "WH-SF-01",
+                      itemId: item.itemId,
+                      qty: Number(formState.trQty || 1),
+                      uom: item.baseUom || "EA",
+                    });
+                  }}
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-xs md:grid-cols-5"
+                >
+                  <select value={formState.trItem || ""} onChange={(e) => setFormState((s) => ({ ...s, trItem: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {itemsRef.map((it) => <option key={it.itemId} value={it.itemId}>{it.itemCode} {it.itemName}</option>)}
+                  </select>
+                  <select value={formState.trFromWh || "WH-FG-01"} onChange={(e) => setFormState((s) => ({ ...s, trFromWh: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {(warehousesRef.length ? warehousesRef : [{ warehouseCode: "WH-FG-01" }, { warehouseCode: "WH-RM-01" }]).map((w) => <option key={w.warehouseCode} value={w.warehouseCode}>출발: {w.warehouseCode}</option>)}
+                  </select>
+                  <select value={formState.trToWh || "WH-SF-01"} onChange={(e) => setFormState((s) => ({ ...s, trToWh: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5">
+                    {(warehousesRef.length ? warehousesRef : [{ warehouseCode: "WH-SF-01" }, { warehouseCode: "WH-QA-01" }]).map((w) => <option key={w.warehouseCode} value={w.warehouseCode}>도착: {w.warehouseCode}</option>)}
+                  </select>
+                  <input type="number" min="1" placeholder="이전수량" value={formState.trQty || "1"} onChange={(e) => setFormState((s) => ({ ...s, trQty: e.target.value }))} className="rounded border border-slate-300 bg-white px-2 py-1.5" />
+                  <button type="submit" disabled={!token} className="rounded bg-tabactive px-3 py-1.5 font-semibold text-white disabled:opacity-50">이전오더 등록</button>
+                </form>
+                <ListReport
+                  title="해외·거점 이전오더 (LE-002 · In-transit)"
+                  filterText={filterText}
+                  onFilterChange={setFilterText}
+                  rows={byFilter(transfers)}
+                  rowKey={(r) => r.id}
+                  emptyMessage={token ? "등록된 이전오더가 없습니다." : emptyText}
+                  columns={[
+                    { key: "no", header: "이전번호", render: (r) => r.transferNo },
+                    { key: "r", header: "경로", render: (r) => `${r.fromWarehouseCode} → IN_TRANSIT → ${r.toWarehouseCode}` },
+                    { key: "q", header: "수량", align: "right", render: (r) => r.qty },
+                    { key: "st", header: "상태", render: (r) => r.status },
+                    {
+                      key: "act",
+                      header: "액션",
+                      render: (r) => (
+                        <div className="flex gap-1">
+                          {r.status === "PLANNED" && <button type="button" onClick={() => void runAction("이전 출고", `/api/v1/logistics/transfers/${r.id}/ship`)} className="rounded bg-tabactive px-2 py-1 text-[11px] text-white">출고</button>}
+                          {r.status === "IN_TRANSIT" && <button type="button" onClick={() => void runAction("도착 입고", `/api/v1/logistics/transfers/${r.id}/receive`)} className="rounded bg-emerald-600 px-2 py-1 text-[11px] text-white">입고</button>}
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
             ) : subKey === "customs" ? (
               <ListReport title="관세·원산지 (LE-003 · VX01L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(purchaseOrders.filter((r) => (r.currency ?? "KRW") !== "KRW" || r.poType === "IMPORT"))} rowKey={(r) => r.id} emptyMessage={token ? "해외/수입 발주 건이 없습니다." : emptyText} columns={[{ key: "no", header: "PO번호", render: (r) => r.poNo }, { key: "c", header: "통화", render: (r) => r.currency }, { key: "st", header: "상태", render: (r) => r.status }]} />
             ) : (
