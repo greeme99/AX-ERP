@@ -73,6 +73,12 @@ import {
   ContractPricePanel,
   FxSensitivityPanel,
 } from "@/components/WaveACAFPanels";
+import {
+  AccessLogsPanel,
+  CarryForwardPanel,
+  CostCloseVerifyPanel,
+  ShortcutHintBadge,
+} from "@/components/WaveAGAJPanels";
 
 interface Paged<T> {
   items: T[];
@@ -538,6 +544,7 @@ export default function ErpShellPage() {
             ERP HQ
           </span>
           <ApiHealthBadge />
+          <ShortcutHintBadge />
           <div className="ml-2 hidden items-center gap-2 text-xs md:flex">
             <select
               value={companyCode}
@@ -1970,6 +1977,7 @@ export default function ErpShellPage() {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">집계 생산실적 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.resultCount ?? 0}건</div></div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">기말 재공품(WIP) 평가 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{wipRows.length}건</div></div>
               </div>
+              <CostCloseVerifyPanel token={token} companyCode={companyCode} periodKey={period} />
               <BudgetControlPanel token={token} companyCode={companyCode} periodKey={period} />
               <PpvSimulatorPanel token={token} companyCode={companyCode} />
               <BepSegmentPlPanel token={token} companyCode={companyCode} periodKey={period} />
@@ -2056,6 +2064,7 @@ export default function ErpShellPage() {
                   </button>
                 </div>
               </div>
+              <CarryForwardPanel token={token} companyCode={companyCode} periodKey={period} />
               <ClosingChecklistPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport
                 title="월말마감 이력 (FI-007 · OB52)"
@@ -2507,6 +2516,7 @@ export default function ErpShellPage() {
             subKey === "audit" ? (
               <div className="space-y-3">
                 <AuditBundleButton token={token} companyCode={companyCode} periodKey={period} />
+                <AccessLogsPanel token={token} companyCode={companyCode} />
                 <ListReport
                   title="감사로그 (SY-007 · before/after 추적)"
                   filterText={filterText}
