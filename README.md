@@ -69,6 +69,10 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Wave AT — 재고 회전율 · 안전재고 일수(DOS)**: `GET /inventory/turnover-dos`
 - **Wave AU — `ListReport` 원클릭 초기화**: 필터·컬럼·행번호·프리셋 일괄 리셋
 - **Wave AV — 다법인 연결 감사 요약 리포트**: `GET /system/consolidated-audit`
+- **Wave AW — 문서번호 채번 미리보기**: `GET /system/code-rules-preview`(비파괴 다음 시퀀스)
+- **Wave AX — 품목별 매출총이익률(GM%) 분석**: `GET /finance/gross-margin`
+- **Wave AY — 대시보드 경영 KPI 요약 CSV**: `주요 KPI` 상단 `KPI CSV` 다운로드
+- **Wave AZ — 해외 거점 세금코드 기본 시드 (`KR`/`US`/`JP`/`VN`)**: `POST /finance/tax-codes/seed-defaults` (**Wave A~AZ 완주**)
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템

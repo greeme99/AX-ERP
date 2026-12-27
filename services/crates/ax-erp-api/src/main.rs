@@ -20,6 +20,7 @@ mod waves_agaj;
 mod waves_akan;
 mod waves_aoar;
 mod waves_asav;
+mod waves_awaz;
 mod waves_yab;
 
 use std::{collections::HashMap, net::SocketAddr, str::FromStr};
@@ -162,6 +163,7 @@ async fn main() {
         .merge(waves_akan::routes())
         .merge(waves_aoar::routes())
         .merge(waves_asav::routes())
+        .merge(waves_awaz::routes())
         .merge(dashboard::routes())
         .merge(shipment_reservation::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));

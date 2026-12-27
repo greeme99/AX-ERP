@@ -94,6 +94,11 @@ import {
   OutboxDlqRetryPanel,
   TurnoverDosPanel,
 } from "@/components/WaveASAVPanels";
+import {
+  CodeRulesPreviewPanel,
+  GrossMarginPanel,
+  TaxSeedButton,
+} from "@/components/WaveAWAZPanels";
 
 interface Paged<T> {
   items: T[];
@@ -1006,6 +1011,26 @@ export default function ErpShellPage() {
                     <h2 className="text-sm font-bold text-slate-900">주요 KPI</h2>
                     <div className="flex items-center gap-2">
                       <AutoRefreshToggle onTick={() => void loadTab(tab)} />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadCsv(
+                            `kpi-summary-${companyCode}-${period}.csv`,
+                            ["지표", "값"],
+                            [
+                              ["미결 수주", exec?.openSalesOrders ?? 0],
+                              ["미결 발주", exec?.openPurchaseOrders ?? 0],
+                              ["승인 대기", token ? approvals.filter((a) => a.status === "PENDING").length : 0],
+                              ["등록 품목수", mdmSnap?.counts.items ?? 0],
+                              ["매출채권(AR)", exec?.openArAmount ?? 0],
+                              ["매입채무(AP)", exec?.openApAmount ?? 0],
+                            ],
+                          )
+                        }
+                        className="rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                      >
+                        KPI CSV
+                      </button>
                       <span className="text-xs text-slate-400">기준: 현재</span>
                     </div>
                   </div>
@@ -1975,6 +2000,7 @@ export default function ErpShellPage() {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">집계 생산실적 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{laborHours?.resultCount ?? 0}건</div></div>
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">기말 재공품(WIP) 평가 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{wipRows.length}건</div></div>
               </div>
+              <GrossMarginPanel token={token} />
               <YieldScrapPanel token={token} />
               <EquipmentAllocPanel token={token} />
               <CostCloseVerifyPanel token={token} companyCode={companyCode} periodKey={period} />
@@ -1988,6 +2014,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "finance" && subKey === "arap" && (
             <div className="space-y-4">
+              <TaxSeedButton token={token} companyCode={companyCode} />
               <TaxCodeMasterPanel token={token} companyCode={companyCode} />
               <BankReconcilePanel token={token} companyCode={companyCode} />
               <VatSummaryPanel token={token} companyCode={companyCode} periodKey={period} />
@@ -2520,6 +2547,7 @@ export default function ErpShellPage() {
                 <AccessLogsPanel token={token} companyCode={companyCode} />
                 <ChangeRequestPanel token={token} companyCode={companyCode} />
                 <CodeRulesCheckPanel token={token} />
+                <CodeRulesPreviewPanel token={token} />
                 <OutboxHealthPanel token={token} />
                 <OutboxDlqRetryPanel token={token} />
                 <ConsolidatedAuditPanel token={token} />
