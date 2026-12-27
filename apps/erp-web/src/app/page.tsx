@@ -150,6 +150,11 @@ import {
   VendorGradeMatrixPanel,
 } from "@/components/Batch10GapPanels";
 import {
+  ProductionStatusSummaryPanel,
+  SalesStatusSummaryPanel,
+  TransferLaneSummaryPanel,
+} from "@/components/Batch11GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1727,6 +1732,7 @@ export default function ErpShellPage() {
                   <div className="mt-1 text-xl font-bold tabular-nums">{salesReturns.length}건</div>
                 </div>
               </div>
+              <SalesStatusSummaryPanel token={token} companyCode={companyCode} />
               <SalesFunnelPanel token={token} companyCode={companyCode} />
               <ChannelAnalyticsPanel token={token} companyCode={companyCode} />
               <ListReport
@@ -2666,6 +2672,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "production" && ["forecast", "mps", "mes"].includes(subKey) && (
             <div className="space-y-4">
+              <ProductionStatusSummaryPanel token={token} companyCode={companyCode} />
               <MrpSummaryPanel token={token} companyCode={companyCode} />
               <ListReport
                 title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
@@ -2753,6 +2760,7 @@ export default function ErpShellPage() {
               <ListReport title="반품·RMA (LE-005 · VA05L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "rs", header: "사유", render: (r) => r.reason ?? "-" }, { key: "st", header: "상태", render: (r) => r.status }]} />
             ) : subKey === "globaltransfer" ? (
               <div className="space-y-4">
+                <TransferLaneSummaryPanel token={token} companyCode={companyCode} />
                 <TransferSummaryPanel token={token} companyCode={companyCode} />
                 <form
                   onSubmit={(e) => {
