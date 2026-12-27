@@ -38,10 +38,25 @@ def test_payload_claims(tokens):
 def test_tampered_signature_rejected(client, tokens):
     token = tokens["admin"]["Authorization"].split(" ", 1)[1]
     header_b64, payload_b64, sig_b64 = token.split(".")
-    bad_sig = sig_b64[:-1] + ("A" if sig_b64[-1] != "A" else "B")
+    bad_sig = ("A" if sig_b64[0] != "A" else "B") + sig_b64[1:]
     bad_token = f"{header_b64}.{payload_b64}.{bad_sig}"
     r = client.get("/api/materials", headers={"Authorization": f"Bearer {bad_token}"})
     assert r.status_code == 401
+
+
+def test_signature_noncanonical_aliases_rejected(client, tokens):
+    # SHA-256's 32-byte signature has two unused base64url bits. All three
+    # aliases decode to the identical signature bytes; none is a canonical JWT.
+    token = tokens["admin"]["Authorization"].split(" ", 1)[1]
+    header, payload, signature = token.split(".")
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    aliases = [signature[:-1]+c for c in alphabet if c != signature[-1]
+               and _b64url_decode(signature[:-1]+c) == _b64url_decode(signature)]
+    assert len(aliases) == 3
+    for alias in aliases + [signature+"="]:
+        response = client.get("/api/materials", headers={"Authorization":f"Bearer {header}.{payload}.{alias}"})
+        assert response.status_code == 401
+    assert client.get("/api/materials",headers=tokens["admin"]).status_code==200
 
 
 def test_tampered_payload_rejected(client, tokens):
