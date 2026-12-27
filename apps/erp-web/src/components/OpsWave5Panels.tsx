@@ -245,6 +245,7 @@ export function MissingStdCostPanel({
   const [rows, setRows] = useState<any[]>([]);
   const [baseCost, setBaseCost] = useState("0");
   const [typeFilter, setTypeFilter] = useState("ALL");
+  const [search, setSearch] = useState("");
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
@@ -281,18 +282,35 @@ export function MissingStdCostPanel({
     }
   }
 
-  const filteredRows = typeFilter === "ALL" ? rows : rows.filter((r) => r.itemType === typeFilter);
+  const kw = search.trim().toLowerCase();
+  const filteredRows = rows.filter((r) => {
+    if (typeFilter !== "ALL" && r.itemType !== typeFilter) return false;
+    if (kw) {
+      const code = String(r.itemCode ?? "").toLowerCase();
+      const name = String(r.itemName ?? "").toLowerCase();
+      if (!code.includes(kw) && !name.includes(kw)) return false;
+    }
+    return true;
+  });
 
   return (
     <div id="mfg-missing-cost" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11·13·17)
+          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11·13·17·25)
           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
             {filteredRows.length} / {rows.length}건
           </span>
         </h3>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="품목코드/명 검색..."
+            aria-label="품목코드 또는 품목명 검색"
+            className="w-32 rounded border border-slate-300 px-2 py-0.5 text-[11px]"
+          />
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}

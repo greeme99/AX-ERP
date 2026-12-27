@@ -43,7 +43,10 @@ export function KpiComparePanel({
     <div id="fin-kpi-compare" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-xs font-bold text-slate-900">
-          법인 간 월별 KPI 스냅샷 비교 ({periodKey} · Ops Wave 8·21)
+          법인 간 월별 KPI 스냅샷 비교 ({periodKey} · Ops Wave 8·21·25)
+          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+            {rows.length}개 법인
+          </span>
         </h3>
         <div className="flex items-center gap-1.5">
           <button
@@ -96,8 +99,12 @@ export function KpiComparePanel({
                   <td className="py-1.5 pr-2 font-bold text-slate-800">
                     <div>{r.companyCode}</div>
                     <div className="mt-1 space-y-0.5">
-                      <div className="h-1 w-20 rounded bg-slate-100"><div className="h-1 rounded bg-blue-500" style={{ width: `${arPct}%` }} /></div>
-                      <div className="h-1 w-20 rounded bg-slate-100"><div className="h-1 rounded bg-amber-500" style={{ width: `${apPct}%` }} /></div>
+                      <div className="h-1 w-20 rounded bg-slate-100" title={`미결 AR: ${fmt(r.openArAmount)}`}>
+                        <div className="h-1 rounded bg-blue-500" style={{ width: `${arPct}%` }} />
+                      </div>
+                      <div className="h-1 w-20 rounded bg-slate-100" title={`미결 AP: ${fmt(r.openApAmount)}`}>
+                        <div className="h-1 rounded bg-amber-500" style={{ width: `${apPct}%` }} />
+                      </div>
                     </div>
                   </td>
                   <td className="py-1.5 pr-2 text-right">{fmt(r.openArAmount)}</td>

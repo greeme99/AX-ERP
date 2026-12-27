@@ -99,7 +99,10 @@ export function IntegrityCheckPanel({
     <div id="ops-integrity" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          일일 데이터 정합성 점검 이력 (Ops Wave 2·10)
+          일일 데이터 정합성 점검 이력 (Ops Wave 2·10·25)
+          <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+            {rows.length}건
+          </span>
           {escCount > 0 && (
             <span className="ml-2 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
               24h+ 미조치 {escCount}건
@@ -123,7 +126,7 @@ export function IntegrityCheckPanel({
             type="button"
             onClick={() =>
               downloadCsv(
-                `integrity-checks-${companyCode}.csv`,
+                `integrity-checks-${companyCode}${onlyUnresolved ? "-unresolved" : ""}.csv`,
                 ["시각", "상태", "음수재고", "불균형전표", "만료예약", "Outbox대기", "DLQ"],
                 rows.map((r) => [
                   r.checkedAt,
