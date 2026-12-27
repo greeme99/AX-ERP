@@ -125,6 +125,11 @@ import {
   TraceSummaryPanel,
 } from "@/components/Batch5GapPanels";
 import {
+  CostSummaryPanel,
+  MultiEntityMatrixPanel,
+  VatCompliancePanel,
+} from "@/components/Batch6GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -2151,6 +2156,7 @@ export default function ErpShellPage() {
               )}
               <TaxSeedButton token={token} companyCode={companyCode} />
               <TaxCodeMasterPanel token={token} companyCode={companyCode} />
+              <VatCompliancePanel token={token} companyCode={companyCode} />
             </div>
           )}
           {!selectedObj && tab === "finance" && subKey === "fx" && (
@@ -2161,6 +2167,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "finance" && subKey === "costing" && (
             <div className="space-y-4">
+              <CostSummaryPanel token={token} companyCode={companyCode} />
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -2434,6 +2441,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "system" && subKey === "mdm" && (
             <div className="space-y-4">
+              <MultiEntityMatrixPanel token={token} />
               {mdmSnap ? (
                 <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
                   {Object.entries(mdmSnap.counts).map(([k, v]) => (
