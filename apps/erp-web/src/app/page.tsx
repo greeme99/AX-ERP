@@ -160,6 +160,11 @@ import {
   PrPoHealthPanel,
 } from "@/components/Batch13GapPanels";
 import {
+  CapaSummaryPanel,
+  EcoSummaryPanel,
+  RmaShipmentSummaryPanel,
+} from "@/components/Batch14GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1848,22 +1853,25 @@ export default function ErpShellPage() {
             <ListReport title="MRP 자재소요 (PP-002)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(mrpRows)} rowKey={(r) => r.componentItemId} emptyMessage={emptyText} onExportCsv={() => downloadCsv("mrp.csv", ["품목ID", "총소요", "현재고", "부족"], mrpRows.map((r) => [r.componentItemId, r.grossRequirement, r.onHandQty, r.shortageQty]))} columns={[{ key: "id", header: "구성품목 ID", render: (r) => r.componentItemId }, { key: "g", header: "총소요", align: "right", render: (r) => r.grossRequirement }, { key: "h", header: "현재고", align: "right", render: (r) => r.onHandQty }, { key: "s", header: "부족", align: "right", render: (r) => <span className={Number(r.shortageQty) > 0 ? "font-bold text-red-600" : ""}>{r.shortageQty}</span> }]} />
           )}
           {!selectedObj && tab === "production" && subKey === "eco" && (
-            <ListReport
-              title="설계변경 (PP-003 · ECO/ECR)"
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(ecoRows)}
-              rowKey={(r) => r.id}
-              onSelectRow={(r) => setSelectedObj({ title: r.ecoNo, docStatus: r.status, data: r })}
-              emptyMessage={emptyText}
-              onExportCsv={() => downloadCsv("eco-requests.csv", ["ECO번호", "유형", "사유", "상태"], ecoRows.map((r) => [r.ecoNo, r.changeType, r.reason ?? "", r.status]))}
-              columns={[
-                { key: "no", header: "ECO/ECR 번호", render: (r) => r.ecoNo },
-                { key: "t", header: "유형", render: (r) => r.changeType },
-                { key: "rs", header: "변경사유", render: (r) => r.reason ?? "-" },
-                { key: "st", header: "상태", render: (r) => r.status },
-              ]}
-            />
+            <div className="space-y-4">
+              <EcoSummaryPanel token={token} />
+              <ListReport
+                title="설계변경 (PP-003 · ECO/ECR)"
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(ecoRows)}
+                rowKey={(r) => r.id}
+                onSelectRow={(r) => setSelectedObj({ title: r.ecoNo, docStatus: r.status, data: r })}
+                emptyMessage={emptyText}
+                onExportCsv={() => downloadCsv("eco-requests.csv", ["ECO번호", "유형", "사유", "상태"], ecoRows.map((r) => [r.ecoNo, r.changeType, r.reason ?? "", r.status]))}
+                columns={[
+                  { key: "no", header: "ECO/ECR 번호", render: (r) => r.ecoNo },
+                  { key: "t", header: "유형", render: (r) => r.changeType },
+                  { key: "rs", header: "변경사유", render: (r) => r.reason ?? "-" },
+                  { key: "st", header: "상태", render: (r) => r.status },
+                ]}
+              />
+            </div>
           )}
           {!selectedObj && tab === "production" && subKey === "sop" && (
             <div className="space-y-4">
@@ -2738,6 +2746,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "quality" && ["iqc", "ipqc", "oqc", "ncr"].includes(subKey) && (
             <div className="space-y-4">
+              {subKey === "ncr" && <CapaSummaryPanel token={token} />}
               {subKey === "ncr" && <NcrDefectPpmPanel token={token} />}
               {subKey === "ncr" && <NcrSummaryPanel token={token} />}
               {(subKey === "iqc" || subKey === "ipqc" || subKey === "oqc") && <InspectionSourceMatrixPanel token={token} />}
@@ -2765,7 +2774,10 @@ export default function ErpShellPage() {
                 <ListReport title="판매거점 재고 (LE-001 · MMBEH)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inventoryRows)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "wh", header: "창고/거점", render: (r) => r.warehouseCode }, { key: "it", header: "품목 ID", render: (r) => r.itemId }, { key: "q", header: "현재고", align: "right", render: (r) => r.qtyOnHand }]} />
               </div>
             ) : subKey === "rma" ? (
-              <ListReport title="반품·RMA (LE-005 · VA05L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "rs", header: "사유", render: (r) => r.reason ?? "-" }, { key: "st", header: "상태", render: (r) => r.status }]} />
+              <div className="space-y-4">
+                <RmaShipmentSummaryPanel token={token} companyCode={companyCode} />
+                <ListReport title="반품·RMA (LE-005 · VA05L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "rs", header: "사유", render: (r) => r.reason ?? "-" }, { key: "st", header: "상태", render: (r) => r.status }]} />
+              </div>
             ) : subKey === "globaltransfer" ? (
               <div className="space-y-4">
                 <TransferLaneSummaryPanel token={token} companyCode={companyCode} />
