@@ -8,7 +8,19 @@ LOG_DIR="${LOG_DIR:-${REPO_DIR}/logs}"
 PG_CONTAINER="${PG_CONTAINER:-ax-postgres}"
 mkdir -p "${LOG_DIR}"
 TS="$(date +%Y%m%d_%H%M%S)"
+START_EPOCH="$(date +%s)"
 REPORT="${LOG_DIR}/ops_daily_${TS}.json"
+
+notify_failure() {
+  local rc=$?
+  local line="${1:-unknown}"
+  if [[ -n "${OPS_WEBHOOK_URL:-}" ]]; then
+    curl -fsS -m 5 -X POST -H "Content-Type: application/json" \
+      -d "{\"text\":\"AX-ERP ops_daily_all.sh FAILED (exit=${rc}, line=${line}, host=$(hostname))\"}" \
+      "${OPS_WEBHOOK_URL}" >/dev/null 2>&1 || true
+  fi
+}
+trap 'notify_failure $LINENO' ERR
 
 run_step() {
   local name="$1"
@@ -44,10 +56,12 @@ API_COUNT="$(pgrep -fc '/ax-erp-api$' || echo 0)"
 WORKER_COUNT="$(pgrep -fc '/ax-erp-worker$' || echo 0)"
 DISK_PCT="$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')"
 GIT_HEAD="$(git -C "${REPO_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+DURATION_SEC="$(( $(date +%s) - START_EPOCH ))"
 
 cat > "${REPORT}" <<EOF
 {
   "timestamp": "$(date -Iseconds)",
+  "duration_sec": ${DURATION_SEC},
   "git_head": "${GIT_HEAD}",
   "api_health_code": ${API_HEALTH_CODE},
   "auth_401_code": ${AUTH_401_CODE},

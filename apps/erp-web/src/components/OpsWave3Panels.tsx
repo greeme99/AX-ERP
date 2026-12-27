@@ -148,7 +148,11 @@ export function PeriodReopenPanel({
 
   async function decide(id: string, decision: "APPROVED" | "REJECTED") {
     if (!token) return;
-    if (decision === "REJECTED" && !window.confirm("이 마감 기간 재오픈 요청을 반려하시겠습니까?")) return;
+    const msgConfirm =
+      decision === "APPROVED"
+        ? "이 마감 기간 재오픈 요청을 승인하시겠습니까?"
+        : "이 마감 기간 재오픈 요청을 반려하시겠습니까?";
+    if (!window.confirm(msgConfirm)) return;
     setMsg("");
     try {
       await erpFetch(

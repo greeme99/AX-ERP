@@ -52,6 +52,7 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
 
   async function retryOne(id: string) {
     if (!token) return;
+    if (!window.confirm(`DLQ 이벤트(${id.slice(0, 8)})를 재발행하시겠습니까?`)) return;
     try {
       await erpFetch(`/api/v1/system/outbox-dlq/${id}/retry`, { method: "POST" }, token);
       setMsg("단건 재발행 완료");
