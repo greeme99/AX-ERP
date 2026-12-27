@@ -365,17 +365,27 @@ async fn list_scrap_alerts(
     .await?;
     let max_scrap_rate_pct = rule.map(|r| r.0).unwrap_or(Decimal::from(5));
 
-    let rows: Vec<(Uuid, String, String, Decimal, Decimal, Decimal, String)> = sqlx::query_as(
+    let rows: Vec<(
+        Uuid,
+        String,
+        String,
+        Decimal,
+        Decimal,
+        Decimal,
+        String,
+        Option<String>,
+    )> = sqlx::query_as(
         r#"
-        SELECT id, order_no, status, completed_qty, scrap_qty,
-               ROUND((scrap_qty / NULLIF(completed_qty + scrap_qty, 0)) * 100, 2) AS scrap_rate_pct,
-               plant_code
-        FROM erp.production_orders
-        WHERE company_code = $1
-          AND plant_code = $2
-          AND (completed_qty + scrap_qty) > 0
-          AND (scrap_qty / NULLIF(completed_qty + scrap_qty, 0)) * 100 >= $3
-        ORDER BY scrap_rate_pct DESC, created_at DESC
+        SELECT po.id, po.order_no, po.status, po.completed_qty, po.scrap_qty,
+               ROUND((po.scrap_qty / NULLIF(po.completed_qty + po.scrap_qty, 0)) * 100, 2) AS scrap_rate_pct,
+               po.plant_code, n.cause_note
+        FROM erp.production_orders po
+        LEFT JOIN erp.scrap_alert_notes n ON n.production_order_id = po.id
+        WHERE po.company_code = $1
+          AND po.plant_code = $2
+          AND (po.completed_qty + po.scrap_qty) > 0
+          AND (po.scrap_qty / NULLIF(po.completed_qty + po.scrap_qty, 0)) * 100 >= $3
+        ORDER BY scrap_rate_pct DESC, po.created_at DESC
         LIMIT 50
         "#,
     )
@@ -396,6 +406,7 @@ async fn list_scrap_alerts(
                 "scrapQty": r.4,
                 "scrapRatePct": r.5,
                 "plantCode": r.6,
+                "causeNote": r.7,
             })
         })
         .collect();

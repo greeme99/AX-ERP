@@ -28,16 +28,25 @@ export function IntegrityCheckPanel({
   const [running, setRunning] = useState(false);
   const [selectedRow, setSelectedRow] = useState<any>(null);
   const [note, setNote] = useState("");
+  const [escCount, setEscCount] = useState(0);
 
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await erpFetch<any[]>(
-        `/api/v1/system/integrity-checks?companyCode=${encodeURIComponent(companyCode)}&limit=10`,
-        {},
-        token,
-      );
+      const [res, esc] = await Promise.all([
+        erpFetch<any[]>(
+          `/api/v1/system/integrity-checks?companyCode=${encodeURIComponent(companyCode)}&limit=10`,
+          {},
+          token,
+        ),
+        erpFetch<{ escalationCount?: number }>(
+          `/api/v1/system/integrity-checks/escalations?companyCode=${encodeURIComponent(companyCode)}&olderThanHours=24`,
+          {},
+          token,
+        ).catch(() => ({ escalationCount: 0 })),
+      ]);
       setRows(Array.isArray(res) ? res : []);
+      setEscCount(Number(esc?.escalationCount ?? 0));
     } catch {
       // silent
     }
@@ -88,7 +97,12 @@ export function IntegrityCheckPanel({
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          일일 데이터 정합성 점검 이력 (Ops Wave 2)
+          일일 데이터 정합성 점검 이력 (Ops Wave 2·10)
+          {escCount > 0 && (
+            <span className="ml-2 rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+              24h+ 미조치 {escCount}건
+            </span>
+          )}
         </h3>
         <div className="flex items-center gap-1.5">
           <button

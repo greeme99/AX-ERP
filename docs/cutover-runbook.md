@@ -1,11 +1,11 @@
 # AX-ERP `:4020` / `:5184` Rust 전환 (Cutover) 런북
 
 > 대상: `ax-erp-api` (`:4020`), `ax-erp-worker` (Outbox/MES mTLS 릴레이), `apps/erp-web` (Next.js 15 `:5184`)
-> 전제: 중앙 PostgreSQL `axedp` (`erp` 스키마, **`0001`–`0039` 마이그레이션 · `86개 테이블`**), Keycloak(`ax-enterprise`, `:8081`), `AX-WMS`(`:4030`)
+> 전제: 중앙 PostgreSQL `axedp` (`erp` 스키마, **`0001`–`0040` 마이그레이션 · `87개 테이블`**), Keycloak(`ax-enterprise`, `:8081`), `AX-WMS`(`:4030`)
 
-## 1. 사전 확인 (Wave A~AZ · Ops Wave 1~8 완주 기준)
+## 1. 사전 확인 (Wave A~AZ · Ops Wave 1~10 완주 기준)
 1. **스키마 및 정본 데이터 확인**:
-   - `erp` 스키마 `86개 테이블` (`0001`–`0039`) 적용 완료 여부 확인
+   - `erp` 스키마 `87개 테이블` (`0001`–`0040`) 적용 완료 여부 확인
    - 기본 세금코드 4개국(`KR_VAT_10`, `US_SALES_8`, `JP_CT_10`, `VN_VAT_8`) 시드 확인 (`POST /api/v1/finance/tax-codes/seed-defaults?companyCode=AX`)
    - 필요 시 `DEMO` 6개월 시드 정리 (`services/migrations/cleanup_demo.sql`)
 2. **보안 설정 확인 (`:4020`)**:
@@ -37,5 +37,11 @@
    - `GET /api/v1/system/consolidated-audit` → 감사·마감·변경요청·접근로그 지표 확인
 4. `:5184` 검증 완료 후 레거시 `:5183` 프로토타입 종료
 
-## 3. 즉시 롤백 절차
+## 3. 운영 트러블슈팅 FAQ
+- **장시간 유휴 후 HTTP 401 발생 시**: `apps/erp-web/src/lib/api.ts`가 `refreshAccessToken()`으로 자동 갱신 및 1회 재시도하며, 리프레시 토큰까지 만료된 경우 우측 상단 `SSO 로그인`을 다시 클릭한다.
+- **`SSO 로그인` 시 `Invalid parameter: redirect_uri` 발생 시**: `./scripts/ops_sso_check.sh`를 실행해 Keycloak `ax-platform-web`의 `redirectUris`/`webOrigins`에 `:5184`가 포함되어 있는지 확인한다.
+- **Outbox DLQ 적체 확인/복구**: `시스템 > 감사로그`의 `Outbox DLQ 개별 이벤트 운영 콘솔`에서 `상세`(payload 확인) 후 단건/선택 재발행 또는 폐기를 수행한다.
+- **운영 스크립트 일괄 점검**: `./scripts/ops_daily_all.sh` (`selftest` + `check` + `sso` + `backup` + `restore_test` + `cleanup` + JSON 리포트).
+
+## 4. 즉시 롤백 절차
 - `0001`–`0033` 마이그레이션은 기존 원장과 파괴적 충돌이 없도록 설계되었으므로, `ax-erp-api`/`ax-erp-worker` 종료 후 이전 릴리스 바이너리(또는 레거시 서비스)를 `:4020`으로 재기동하면 즉시 복구된다.

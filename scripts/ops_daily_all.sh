@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# AX-ERP Daily Operational Verification Suite (check + SSO + backup + restore dry-run + cleanup + JSON report)
+# AX-ERP Daily Operational Verification Suite (selftest + check + SSO + backup + restore dry-run + cleanup + JSON report)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 LOG_DIR="${LOG_DIR:-${REPO_DIR}/logs}"
@@ -21,6 +21,8 @@ run_step() {
 }
 
 echo "=== AX-ERP DAILY OPS ALL START ($(date -Iseconds)) ==="
+S_SELF="$(run_step selftest "${SCRIPT_DIR}/ops_selftest.sh")"
+echo "---"
 S_CHECK="$(run_step check "${SCRIPT_DIR}/ops_check.sh")"
 echo "---"
 S_SSO="$(run_step sso "${SCRIPT_DIR}/ops_sso_check.sh")"
@@ -34,6 +36,7 @@ S_CLEANUP="$(run_step cleanup "${SCRIPT_DIR}/ops_cleanup.sh")"
 cat > "${REPORT}" <<EOF
 {
   "timestamp": "$(date -Iseconds)",
+  "ops_selftest": "$(echo "${S_SELF}" | tail -n 1)",
   "ops_check": "$(echo "${S_CHECK}" | tail -n 1)",
   "ops_sso_check": "$(echo "${S_SSO}" | tail -n 1)",
   "ops_backup": "$(echo "${S_BACKUP}" | tail -n 1)",

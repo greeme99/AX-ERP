@@ -272,6 +272,24 @@ export function ScrapAlertPanel({
     }
   }
 
+  async function saveCauseNote(orderId: string, existing?: string) {
+    if (!token) return;
+    const text = window.prompt("스크랩 원인 메모를 입력하세요", existing ?? "");
+    if (!text || !text.trim()) return;
+    setMsg("");
+    try {
+      await erpFetch(
+        `/api/v1/production/scrap-alerts/${orderId}/note`,
+        { method: "POST", body: JSON.stringify({ companyCode, causeNote: text.trim() }) },
+        token,
+      );
+      setMsg("스크랩 원인 메모 저장 완료");
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -323,7 +341,8 @@ export function ScrapAlertPanel({
               <th className="py-1.5 pr-2">상태</th>
               <th className="py-1.5 pr-2 text-right">양품</th>
               <th className="py-1.5 pr-2 text-right">스크랩</th>
-              <th className="py-1.5 text-right">스크랩율(%)</th>
+              <th className="py-1.5 pr-2 text-right">스크랩율(%)</th>
+              <th className="py-1.5">원인 메모</th>
             </tr>
           </thead>
           <tbody>
@@ -333,12 +352,21 @@ export function ScrapAlertPanel({
                 <td className="py-1.5 pr-2">{r.status}</td>
                 <td className="py-1.5 pr-2 text-right">{fmt(r.completedQty)}</td>
                 <td className="py-1.5 pr-2 text-right">{fmt(r.scrapQty)}</td>
-                <td className="py-1.5 text-right font-semibold text-rose-600">{r.scrapRatePct}%</td>
+                <td className="py-1.5 pr-2 text-right font-semibold text-rose-600">{r.scrapRatePct}%</td>
+                <td className="py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void saveCauseNote(r.id, r.causeNote)}
+                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] text-slate-700 hover:bg-slate-100"
+                  >
+                    {r.causeNote ? r.causeNote : "메모 등록"}
+                  </button>
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-3 text-center text-[11px] text-slate-400">
+                <td colSpan={6} className="py-3 text-center text-[11px] text-slate-400">
                   임계치({maxPct}%)를 초과한 작업지시가 없습니다.
                 </td>
               </tr>

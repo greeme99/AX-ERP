@@ -154,13 +154,31 @@ export function AuditLogSearchPanel({
             </div>
             <div className="grid gap-3 md:grid-cols-2">
               <div>
-                <div className="mb-1 text-[11px] font-bold text-slate-500">Before JSON</div>
+                <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-slate-500">
+                  <span>Before JSON</span>
+                  <button
+                    type="button"
+                    onClick={() => void navigator.clipboard?.writeText(JSON.stringify(detail.beforeJson ?? null, null, 2))}
+                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Before 복사
+                  </button>
+                </div>
                 <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-slate-100">
                   {JSON.stringify(detail.beforeJson ?? null, null, 2)}
                 </pre>
               </div>
               <div>
-                <div className="mb-1 text-[11px] font-bold text-slate-500">After JSON</div>
+                <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-slate-500">
+                  <span>After JSON</span>
+                  <button
+                    type="button"
+                    onClick={() => void navigator.clipboard?.writeText(JSON.stringify(detail.afterJson ?? null, null, 2))}
+                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    After 복사
+                  </button>
+                </div>
                 <pre className="max-h-64 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-emerald-200">
                   {JSON.stringify(detail.afterJson ?? null, null, 2)}
                 </pre>

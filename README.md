@@ -80,7 +80,9 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Ops Wave 5 — 운영 고도화**: 감사로그 다중 필터 검색(`GET /system/audit-logs/search`), 표준원가 미등록/0원 품목 검출(`GET /finance/missing-std-costs`), 대시보드 `OpsSummaryCard` 딥링크 이동, [ops.cron.example](deploy/ops.cron.example), `ops_check.sh` 디스크 여유 공간 점검
 - **Ops Wave 6 — 운영 고도화 (`0038`)**: Outbox DLQ 선택 재발행/일괄 폐기(`POST /system/outbox-dlq/bulk-retry`, `bulk-discard`), 원가 이상 징후 ACK 메모·미확인 필터(`POST /finance/cost-anomalies/:id/ack`), 벨 경보 바로가기·활성 탭 동기화, `ops_daily_all.sh` JSON 리포트 저장
 - **Ops Wave 7 — 운영 고도화 (`0039`)**: 마감 기간 재오픈 중복 `PENDING` 차단(`409`)·취소(`POST .../cancel`), 표준원가 일괄 초안 등록(`POST /finance/missing-std-costs/seed-drafts`), 단일 진단(`GET /system/runtime-status`), [ops_cleanup.sh](scripts/ops_cleanup.sh), 상단 `<nav>` 활성 탭 즉시 동기화
-- **Ops Wave 8 — 운영 고도화**: 감사로그 `before/after` JSON 상세 모달(`GET /system/audit-logs/:id`), 법인 간 월별 KPI 스냅샷 비교(`GET /finance/kpi-snapshots/compare`), `⚙` 설정 팝오버 `runtime-status` 실시간 요약, `ops_daily_all.sh` cleanup 자동 연동 (총 **86개 테이블**)
+- **Ops Wave 8 — 운영 고도화**: 감사로그 `before/after` JSON 상세 모달(`GET /system/audit-logs/:id`), 법인 간 월별 KPI 스냅샷 비교(`GET /finance/kpi-snapshots/compare`), `⚙` 설정 팝오버 `runtime-status` 실시간 요약, `ops_daily_all.sh` cleanup 자동 연동
+- **Ops Wave 9 — 운영 고도화**: Outbox DLQ 단건 `payload` 상세 모달(`GET /system/outbox-dlq/:id`), 원가 이상 징후 ACK 해제(`DELETE /finance/cost-anomalies/:id/ack`), [ops_selftest.sh](scripts/ops_selftest.sh) 스크립트 자가점검, 주간 `ops_cleanup.sh` cron 추가
+- **Ops Wave 10 — 운영 고도화 (`0040`)**: 정합성 점검 미조치 24h+ 에스컬레이션(`GET /system/integrity-checks/escalations`), 공정 스크랩 경보 원인 메모(`POST /production/scrap-alerts/:orderId/note`), 감사로그/DLQ 모달 JSON 복사 버튼, `ops_daily_all.sh` `ops_selftest` 연동 (총 **87개 테이블**)
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템

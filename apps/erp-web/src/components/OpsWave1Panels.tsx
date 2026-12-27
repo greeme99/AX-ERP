@@ -134,8 +134,15 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
                 닫기
               </button>
             </div>
-            <div className="mb-2 text-[11px] text-slate-500">
-              ID: <span className="font-mono">{detail.id}</span> · Source: {detail.source} · 시도 {detail.attempts}회
+            <div className="mb-2 flex items-center justify-between text-[11px] text-slate-500">
+              <span>ID: <span className="font-mono">{detail.id}</span> · Source: {detail.source} · 시도 {detail.attempts}회</span>
+              <button
+                type="button"
+                onClick={() => void navigator.clipboard?.writeText(JSON.stringify(detail.payload ?? null, null, 2))}
+                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Payload 복사
+              </button>
             </div>
             <pre className="max-h-80 overflow-auto rounded-lg bg-slate-900 p-3 text-[11px] text-emerald-200">
               {JSON.stringify(detail.payload ?? null, null, 2)}
