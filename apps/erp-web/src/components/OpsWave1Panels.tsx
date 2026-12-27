@@ -160,6 +160,7 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
             <>
               <button type="button" onClick={() => void bulkRetry()} className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white">선택 재발행 ({selected.length})</button>
               <button type="button" onClick={() => void bulkDiscard()} className="rounded bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white">선택 폐기 ({selected.length})</button>
+              <button type="button" onClick={() => setSelected([])} className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">선택 해제</button>
             </>
           )}
           <button type="button" onClick={() => void load()} className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">새로고침</button>

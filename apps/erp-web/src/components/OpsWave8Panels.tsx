@@ -43,7 +43,7 @@ export function KpiComparePanel({
     <div id="fin-kpi-compare" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-xs font-bold text-slate-900">
-          법인 간 월별 KPI 스냅샷 비교 ({periodKey} · Ops Wave 8·21·25)
+          법인 간 월별 KPI 스냅샷 비교 ({periodKey} · Ops Wave 8·21·25·30)
           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
             {rows.length}개 법인
           </span>
@@ -78,6 +78,16 @@ export function KpiComparePanel({
             새로고침
           </button>
         </div>
+      </div>
+      <div className="mb-2 flex items-center gap-3 text-[11px] text-slate-600">
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-full bg-blue-500" />
+          미결 AR
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-full bg-amber-500" />
+          미결 AP
+        </span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
