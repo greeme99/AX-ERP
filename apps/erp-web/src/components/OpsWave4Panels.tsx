@@ -94,13 +94,13 @@ export function KpiTrendPanel({
                   </span>
                 </div>
                 <div className="space-y-0.5">
-                  <div className="h-1.5 w-full rounded bg-slate-100">
+                  <div className="h-1.5 w-full rounded bg-slate-100" title={`미결 AR: ${fmt(s.openArAmount)}`}>
                     <div className="h-1.5 rounded bg-blue-500" style={{ width: `${arPct}%` }} />
                   </div>
-                  <div className="h-1.5 w-full rounded bg-slate-100">
+                  <div className="h-1.5 w-full rounded bg-slate-100" title={`미결 AP: ${fmt(s.openApAmount)}`}>
                     <div className="h-1.5 rounded bg-amber-500" style={{ width: `${apPct}%` }} />
                   </div>
-                  <div className="h-1.5 w-full rounded bg-slate-100">
+                  <div className="h-1.5 w-full rounded bg-slate-100" title={`총원가: ${fmt(s.totalCost)}`}>
                     <div className="h-1.5 rounded bg-emerald-500" style={{ width: `${costPct}%` }} />
                   </div>
                 </div>
