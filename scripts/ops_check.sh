@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# AX-ERP Production Operational Health Check Script
+PG_CONTAINER="${PG_CONTAINER:-ax-postgres}"
+ERP_URL="${ERP_URL:-http://127.0.0.1:4020}"
+WEB_URL="${WEB_URL:-http://127.0.0.1:5184}"
+
+echo "=== AX-ERP OPS CHECK ($(date -Iseconds)) ==="
+API_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${ERP_URL}/health" || echo 000)"
+WEB_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${WEB_URL}/" || echo 000)"
+echo "API  :4020 /health -> HTTP ${API_CODE}"
+echo "WEB  :5184 /       -> HTTP ${WEB_CODE}"
+
+WORKER_CNT="$(pgrep -fc '/ax-erp-worker$' || true)"
+API_CNT="$(pgrep -fc '/ax-erp-api$' || true)"
+echo "PROC ax-erp-api=${API_CNT} ax-erp-worker=${WORKER_CNT}"
+
+docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "
+SELECT 'DB   tables=' || COUNT(*) FROM information_schema.tables WHERE table_schema='erp'
+UNION ALL SELECT 'DB   outbox_pending=' || COUNT(*) FROM erp.outbox WHERE published_at IS NULL AND archived_at IS NULL
+UNION ALL SELECT 'DB   outbox_dlq=' || COUNT(*) FROM erp.outbox WHERE archived_at IS NOT NULL
+UNION ALL SELECT 'DB   tax_codes=' || COUNT(*) FROM erp.tax_code_mappings
+UNION ALL SELECT 'DB   pending_cr=' || COUNT(*) FROM erp.master_change_requests WHERE status='PENDING'
+UNION ALL SELECT 'DB   kpi_snapshots=' || COUNT(*) FROM erp.monthly_kpi_snapshots;"
+
+if [[ "${API_CODE}" != "200" || "${WEB_CODE}" != "200" || "${WORKER_CNT}" -lt 1 ]]; then
+  echo "OPS CHECK: FAILED" >&2
+  exit 1
+fi
+echo "OPS CHECK: OK"

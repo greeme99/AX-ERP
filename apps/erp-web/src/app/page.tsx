@@ -99,6 +99,10 @@ import {
   GrossMarginPanel,
   TaxSeedButton,
 } from "@/components/WaveAWAZPanels";
+import {
+  KpiSnapshotPanel,
+  OutboxDlqConsolePanel,
+} from "@/components/OpsWave1Panels";
 
 interface Paged<T> {
   items: T[];
@@ -653,6 +657,18 @@ export default function ErpShellPage() {
             {bellOpen && (
               <div className="absolute right-0 top-10 z-30 w-72 rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-lg">
                 <div className="mb-2 flex items-center justify-between text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBellOpen(false);
+                      setTab("dashboard");
+                      setSubKey("alerts");
+                      setSelectedObj(null);
+                    }}
+                    className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-tabactive hover:bg-blue-100"
+                  >
+                    알림센터 전체 보기 →
+                  </button>
                   <span>업무 이상 알림 ({alerts.length})</span>
                   <button
                     type="button"
@@ -2092,6 +2108,7 @@ export default function ErpShellPage() {
                   </button>
                 </div>
               </div>
+              <KpiSnapshotPanel token={token} companyCode={companyCode} periodKey={period} />
               <CarryForwardPanel token={token} companyCode={companyCode} periodKey={period} />
               <ClosingChecklistPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport
@@ -2550,6 +2567,7 @@ export default function ErpShellPage() {
                 <CodeRulesPreviewPanel token={token} />
                 <OutboxHealthPanel token={token} />
                 <OutboxDlqRetryPanel token={token} />
+                <OutboxDlqConsolePanel token={token} />
                 <ConsolidatedAuditPanel token={token} />
                 <ListReport
                   title="감사로그 (SY-007 · before/after 추적)"
