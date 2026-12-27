@@ -99,4 +99,8 @@ if [[ "${DLQ_COUNT}" -gt "${DLQ_WARN_MAX}" ]]; then
       "${OPS_WEBHOOK_URL}" >/dev/null 2>&1 || true
   fi
 fi
+DISK_WARN_MAX="${DISK_WARN_MAX:-80}"
+if [[ "${DISK_PCT}" -ge "${DISK_WARN_MAX}" ]]; then
+  echo "WARN: disk usage=${DISK_PCT}% exceeds DISK_WARN_MAX=${DISK_WARN_MAX}%" >&2
+fi
 echo "=== DAILY OPS ALL: OK ==="

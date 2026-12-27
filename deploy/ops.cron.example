@@ -4,6 +4,10 @@ REPO_DIR=/home/summm1/workspace/AX-EP/AX-ERP
 # Optional failure webhook & DLQ warning threshold (used by ops_daily_all.sh)
 # OPS_WEBHOOK_URL=https://hooks.example.com/services/...
 # DLQ_WARN_MAX=5
+# DISK_WARN_MAX=80
+# Optional retention limits (used by ops_cleanup.sh)
+# KEEP_LOGS=14
+# KEEP_BACKUPS=7
 
 # Hourly health & disk check
 0 * * * * cd "${REPO_DIR}" && ./scripts/ops_check.sh >> /var/log/ax-erp-ops.log 2>&1

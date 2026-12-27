@@ -261,6 +261,7 @@ export function KpiSnapshotPanel({ token, companyCode, periodKey }: { token: str
 
   async function capture() {
     if (!token) return;
+    if (!window.confirm(`${companyCode} 법인의 ${periodKey} KPI 스냅샷을 저장(덮어쓰기)하시겠습니까?`)) return;
     try {
       await erpFetch("/api/v1/finance/kpi-snapshots", { method: "POST", body: JSON.stringify({ companyCode, periodKey }) }, token);
       setMsg(`${periodKey} KPI 스냅샷 저장 완료`);
