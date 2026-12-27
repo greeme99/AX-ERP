@@ -398,6 +398,7 @@ export function ScrapAlertPanel({
               min={0}
               max={100}
               step="0.5"
+              title="0~100% 사이 스크랩율 임계치"
               value={maxPct}
               onChange={(e) => setMaxPct(e.target.value)}
               className="w-16 rounded border border-slate-300 px-1.5 py-0.5 text-right text-xs"

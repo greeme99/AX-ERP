@@ -51,6 +51,7 @@ OUTBOX_PENDING_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t
 DLQ_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM erp.outbox WHERE archived_at IS NOT NULL;" 2>/dev/null || echo 0)"
 TAX_CODES_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM erp.tax_code_mappings;" 2>/dev/null || echo 0)"
 PENDING_CR_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM erp.master_change_requests WHERE status='PENDING';" 2>/dev/null || echo 0)"
+PENDING_REOPEN_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM erp.period_reopen_requests WHERE status='PENDING';" 2>/dev/null || echo 0)"
 KPI_SNAPSHOTS_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM erp.monthly_kpi_snapshots;" 2>/dev/null || echo 0)"
 API_HEALTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${ERP_URL:-http://127.0.0.1:4020}/health" 2>/dev/null || echo 000)"
 AUTH_401_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${ERP_URL:-http://127.0.0.1:4020}/api/v1/system/runtime-status" 2>/dev/null || echo 000)"
@@ -89,6 +90,7 @@ cat > "${REPORT}" <<EOF
   "dlq_count": ${DLQ_COUNT},
   "tax_codes_count": ${TAX_CODES_COUNT},
   "pending_cr_count": ${PENDING_CR_COUNT},
+  "pending_reopen_count": ${PENDING_REOPEN_COUNT},
   "kpi_snapshots_count": ${KPI_SNAPSHOTS_COUNT},
   "disk_pct": ${DISK_PCT},
   "ops_selftest": "$(echo "${S_SELF}" | tail -n 1)",

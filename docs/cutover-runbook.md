@@ -3,7 +3,7 @@
 > 대상: `ax-erp-api` (`:4020`), `ax-erp-worker` (Outbox/MES mTLS 릴레이), `apps/erp-web` (Next.js 15 `:5184`)
 > 전제: 중앙 PostgreSQL `axedp` (`erp` 스키마, **`0001`–`0040` 마이그레이션 · `87개 테이블`**), Keycloak(`ax-enterprise`, `:8081`), `AX-WMS`(`:4030`)
 
-## 1. 사전 확인 (Wave A~AZ · Ops Wave 1~35 완주 기준)
+## 1. 사전 확인 (Wave A~AZ · Ops Wave 1~40 완주 기준)
 1. **스키마 및 정본 데이터 확인**:
    - `erp` 스키마 `87개 테이블` (`0001`–`0040`) 적용 완료 여부 확인
    - 기본 세금코드 4개국(`KR_VAT_10`, `US_SALES_8`, `JP_CT_10`, `VN_VAT_8`) 시드 확인 (`POST /api/v1/finance/tax-codes/seed-defaults?companyCode=AX`)
@@ -20,7 +20,7 @@
    ./scripts/ops_daily_all.sh                       # DAILY OPS ALL: OK (check + sso + backup + restore)
    ```
 
-## 2. 운영 스크립트 (Ops Wave 1~35 · `ops_daily_all.sh` 리포트에 `pg_status`·`latest_backup_bytes`·`duration_sec`·`api_health_code`·`auth_401_code`·`web_code`·`keycloak_code`·`api_count`·`worker_count`·`dlq_count` 포함)
+## 2. 운영 스크립트 (Ops Wave 1~40 · `ops_daily_all.sh` 리포트에 `pg_status`·`latest_backup_file`·`latest_backup_bytes`·`duration_sec`·`api_health_code`·`auth_401_code`·`web_code`·`keycloak_code`·`api_count`·`worker_count`·`outbox_pending_count`·`dlq_count`·`tax_codes_count`·`pending_cr_count`·`pending_reopen_count`·`kpi_snapshots_count` 포함)
 
 - 선택 환경변수: `OPS_WEBHOOK_URL`(실패/DLQ 경고 JSON 알림 POST), `DLQ_WARN_MAX`(기본 `5`), `DISK_WARN_MAX`(기본 `80`%), `KEEP_LOGS`(기본 `14`), `KEEP_BACKUPS`(기본 `7`)
 - `scripts/ops_check.sh` — `:4020`/`:5184`/`ax-postgres`/Keycloak `:8081`/디스크 헬스, `ax-erp-api`/`ax-erp-worker` 프로세스, `erp` 스키마 핵심 건수 확인
