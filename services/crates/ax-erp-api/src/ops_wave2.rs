@@ -63,12 +63,16 @@ async fn list_integrity_checks(
         Value,
         Option<String>,
         DateTime<Utc>,
+        Option<DateTime<Utc>>,
+        Option<String>,
+        Option<String>,
     )> = sqlx::query_as(
         r#"
         SELECT id, company_code, plant_code, overall_status,
                negative_inventory_count, unbalanced_journal_count,
                stale_reservation_count, outbox_pending_count, outbox_dlq_count,
-               findings, checked_by, checked_at
+               findings, checked_by, checked_at,
+               resolved_at, resolved_by, resolution_note
         FROM erp.integrity_check_runs
         WHERE ($1::text IS NULL OR company_code = $1)
         ORDER BY checked_at DESC
@@ -95,6 +99,9 @@ async fn list_integrity_checks(
             "findings": r.9,
             "checkedBy": r.10,
             "checkedAt": r.11,
+            "resolvedAt": r.12,
+            "resolvedBy": r.13,
+            "resolutionNote": r.14,
         }))
         .collect::<Vec<_>>())))
 }

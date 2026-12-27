@@ -26,6 +26,8 @@ export function IntegrityCheckPanel({
   const [rows, setRows] = useState<any[]>([]);
   const [msg, setMsg] = useState("");
   const [running, setRunning] = useState(false);
+  const [selectedRow, setSelectedRow] = useState<any>(null);
+  const [note, setNote] = useState("");
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -61,6 +63,24 @@ export function IntegrityCheckPanel({
       setMsg(e instanceof Error ? e.message : String(e));
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function resolveSelected() {
+    if (!token || !selectedRow?.id) return;
+    setMsg("");
+    try {
+      await erpFetch(
+        `/api/v1/system/integrity-checks/${selectedRow.id}/resolve`,
+        { method: "POST", body: JSON.stringify({ resolutionNote: note.trim() || "조치 완료" }) },
+        token,
+      );
+      setMsg("정합성 점검 이슈 조치 완료 처리됨");
+      setNote("");
+      setSelectedRow(null);
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -125,7 +145,16 @@ export function IntegrityCheckPanel({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-b border-slate-100">
+              <tr
+                key={r.id}
+                onClick={() => {
+                  setSelectedRow(r);
+                  setNote(r.resolutionNote ?? "");
+                }}
+                className={`cursor-pointer border-b border-slate-100 hover:bg-slate-50 ${
+                  selectedRow?.id === r.id ? "bg-blue-50/60" : ""
+                }`}
+              >
                 <td className="py-1.5 pr-2 text-[11px] text-slate-600">
                   {String(r.checkedAt ?? "").slice(0, 19).replace("T", " ")}
                 </td>
@@ -137,6 +166,11 @@ export function IntegrityCheckPanel({
                   >
                     {r.overallStatus}
                   </span>
+                  {r.resolvedAt && (
+                    <span className="ml-1 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-bold text-emerald-700">
+                      조치완료
+                    </span>
+                  )}
                 </td>
                 <td className="py-1.5 pr-2 text-right">{fmt(r.negativeInventoryCount)}</td>
                 <td className="py-1.5 pr-2 text-right">{fmt(r.unbalancedJournalCount)}</td>
@@ -155,6 +189,43 @@ export function IntegrityCheckPanel({
           </tbody>
         </table>
       </div>
+      {selectedRow && (
+        <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="font-bold text-slate-800">
+              상세 Findings ({String(selectedRow.checkedAt ?? "").slice(0, 19).replace("T", " ")})
+            </span>
+            <button type="button" onClick={() => setSelectedRow(null)} className="text-[11px] text-slate-500 hover:text-slate-800">닫기</button>
+          </div>
+          {Array.isArray(selectedRow.findings) && selectedRow.findings.length > 0 ? (
+            <ul className="mb-2 space-y-1">
+              {selectedRow.findings.map((f: any, idx: number) => (
+                <li key={idx} className="rounded bg-white px-2 py-1 text-[11px]">
+                  <b>[{f.severity}]</b> {f.message}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="mb-2 text-[11px] text-slate-500">검출된 세부 이슈가 없습니다.</div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="조치 메모 입력..."
+              className="min-w-[180px] flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => void resolveSelected()}
+              className="rounded bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white"
+            >
+              조치 완료
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

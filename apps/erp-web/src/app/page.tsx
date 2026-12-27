@@ -113,6 +113,7 @@ import {
   PeriodReopenPanel,
   ScrapAlertPanel,
 } from "@/components/OpsWave3Panels";
+import { KpiTrendPanel } from "@/components/OpsWave4Panels";
 
 interface Paged<T> {
   items: T[];
@@ -168,6 +169,7 @@ export default function ErpShellPage() {
   const [invDash, setInvDash] = useState<any>(null);
   const [trends, setTrends] = useState<{ salesTrend: any[]; inventoryMovementTrend: any[] } | null>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
+  const [opsAlerts, setOpsAlerts] = useState<{ outboxDlq: number; pendingReopen: number; unresolvedChecks: number; totalCount: number } | null>(null);
   const [question, setQuestion] = useState("");
   const [copilotReply, setCopilotReply] = useState("");
 
@@ -535,9 +537,16 @@ export default function ErpShellPage() {
   useEffect(() => {
     if (!token) return;
     void loadTab(tab);
+    void erpFetch<{ outboxDlq: number; pendingReopen: number; unresolvedChecks: number; totalCount: number }>(
+      `/api/v1/system/ops-alerts?companyCode=${encodeURIComponent(companyCode)}`,
+      {},
+      token,
+    )
+      .then((res) => setOpsAlerts(res))
+      .catch(() => undefined);
     notify(`Context 전환: ${companyCode} · ${plantCode} · ${period}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyCode, plantCode, period]);
+  }, [companyCode, plantCode, period, token]);
 
   async function handleAsk(e: React.FormEvent) {
     e.preventDefault();
@@ -631,14 +640,20 @@ export default function ErpShellPage() {
               className="relative rounded p-1.5 hover:bg-white/10"
             >
               <Bell className="h-4 w-4" />
-              {alerts.length > 0 && (
+              {alerts.length + (opsAlerts?.totalCount ?? 0) > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-500 px-1 text-[10px] font-bold">
-                  {alerts.length}
+                  {alerts.length + (opsAlerts?.totalCount ?? 0)}
                 </span>
               )}
             </button>
             {bellOpen && (
-              <div className="absolute right-0 top-10 z-30 w-72 rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-lg">
+              <div className="absolute right-0 top-10 z-30 w-80 rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-lg">
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                  <span className="font-bold">운영 경보 ({opsAlerts?.totalCount ?? 0})</span>
+                  <span>
+                    DLQ {opsAlerts?.outboxDlq ?? 0} · 재오픈 {opsAlerts?.pendingReopen ?? 0} · 점검 {opsAlerts?.unresolvedChecks ?? 0}
+                  </span>
+                </div>
                 <div className="mb-2 flex items-center justify-between text-xs font-bold">
                   <button
                     type="button"
@@ -2173,6 +2188,7 @@ export default function ErpShellPage() {
                 </div>
               </div>
               <KpiSnapshotPanel token={token} companyCode={companyCode} periodKey={period} />
+              <KpiTrendPanel token={token} companyCode={companyCode} />
               <CostAnomalyPanel token={token} companyCode={companyCode} />
               <PeriodReopenPanel token={token} companyCode={companyCode} periodKey={period} />
               <CarryForwardPanel token={token} companyCode={companyCode} periodKey={period} />

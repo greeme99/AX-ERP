@@ -74,6 +74,9 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Wave AY — 대시보드 경영 KPI 요약 CSV**: `주요 KPI` 상단 `KPI CSV` 다운로드
 - **Wave AZ — 해외 거점 세금코드 기본 시드 (`KR`/`US`/`JP`/`VN`)**: `POST /finance/tax-codes/seed-defaults` (**Wave A~AZ 완주**)
 - **Ops Wave 1 — 운영 고도화 (`0034`)**: Outbox DLQ 개별 콘솔(`GET/DELETE /system/outbox-dlq`, `POST .../retry`), 월별 KPI 스냅샷·전월 대비 증감(`GET/POST /finance/kpi-snapshots`), 알림 벨 → 알림센터 바로가기, [ops_check.sh](scripts/ops_check.sh) 원클릭 진단
+- **Ops Wave 2 — 운영 고도화 (`0035`)**: 일일 정합성 점검 이력(`GET/POST /system/integrity-checks`), 원가·수익성 이상 징후 탐지(`GET /finance/cost-anomalies`), 법인별 운영 헬스 비교(`GET /system/company-health`), CSV 내보내기, [ops_backup.sh](scripts/ops_backup.sh) 스키마 백업
+- **Ops Wave 3 — 운영 고도화 (`0036`)**: 마감 기간 재오픈 요청/승인 통제(`GET/POST /finance/period-reopen-requests`, `POST .../decide`), 공정 스크랩 임계치 경보(`GET /production/scrap-alerts`, `POST .../rule`), 대시보드 `OpsSummaryCard`(`GET /system/ops-summary`), [ops_sso_check.sh](scripts/ops_sso_check.sh) · [ops_restore_test.sh](scripts/ops_restore_test.sh)
+- **Ops Wave 4 — 운영 고도화 (`0037`)**: 정합성 점검 `findings` 드릴다운·조치 완료(`POST /system/integrity-checks/:id/resolve`), 최근 6개월 KPI 스냅샷 추이(`GET /finance/kpi-snapshots/trend`), 상단 벨 통합 운영 경보(`GET /system/ops-alerts`), [ops_daily_all.sh](scripts/ops_daily_all.sh) 일일 통합 검증 (총 **85개 테이블**)
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템
