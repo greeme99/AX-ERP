@@ -8,7 +8,6 @@ import {
   Box,
   Calendar,
   CheckSquare,
-  Clock,
   Database,
   Factory,
   Home,
@@ -839,27 +838,6 @@ export default function ErpShellPage() {
             </ul>
           ) : (
             <div className="p-3 text-xs">
-              {recent.length > 0 && (
-                <div className="mb-3 border-b border-slate-100 pb-2.5">
-                  <div className="mb-1.5 flex items-center gap-1 font-semibold text-slate-400">
-                    <Clock className="h-3 w-3" />
-                    최근 메뉴
-                  </div>
-                  <ul className="space-y-0.5">
-                    {recent.map((r) => (
-                      <li key={`sb-${r.tab}-${r.subKey}`}>
-                        <button
-                          type="button"
-                          onClick={() => navigate(r.tab, r.subKey)}
-                          className="w-full truncate rounded px-2 py-1 text-left text-slate-600 hover:bg-slate-100"
-                        >
-                          {r.label}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
               <div className="mb-2 font-bold text-slate-500">
                 {activeMenu ? `${activeMenu.label} 업무` : "즐겨찾기"}
               </div>
