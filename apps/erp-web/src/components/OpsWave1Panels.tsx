@@ -76,6 +76,7 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
 
   async function bulkRetry() {
     if (!token || selected.length === 0) return;
+    if (!window.confirm(`선택한 DLQ 이벤트 ${selected.length}건을 일괄 재발행하시겠습니까?`)) return;
     try {
       const res = await erpFetch<{ requeued?: number }>(
         "/api/v1/system/outbox-dlq/bulk-retry",

@@ -21,6 +21,8 @@
    ```
 
 ## 2. 운영 스크립트 (Ops Wave 1~30 · `ops_daily_all.sh` 리포트에 `api_health_code`·`web_code`·`keycloak_code`·`api_count`·`worker_count`·`dlq_count` 포함)
+
+- 선택 환경변수: `OPS_WEBHOOK_URL`(실패 시 JSON 알림 POST), `DLQ_WARN_MAX`(기본 `5`, 초과 시 경고 로그 출력)
 - `scripts/ops_check.sh` — `:4020`/`:5184`/`ax-postgres`/Keycloak `:8081`/디스크 헬스, `ax-erp-api`/`ax-erp-worker` 프로세스, `erp` 스키마 핵심 건수 확인
 - `scripts/ops_sso_check.sh` — Keycloak discovery, `ax-platform-web` redirect/CORS/보안 설정, PKCE `/auth` 점검
 - `scripts/ops_backup.sh` — `erp` 스키마 gzip 백업 (`backups/axedp_erp_*.sql.gz`, 최신 7개 보관)

@@ -82,4 +82,8 @@ cat > "${REPORT}" <<EOF
 }
 EOF
 echo "REPORT SAVED: ${REPORT}"
+DLQ_WARN_MAX="${DLQ_WARN_MAX:-5}"
+if [[ "${DLQ_COUNT}" -gt "${DLQ_WARN_MAX}" ]]; then
+  echo "WARN: outbox dlq_count=${DLQ_COUNT} exceeds DLQ_WARN_MAX=${DLQ_WARN_MAX}" >&2
+fi
 echo "=== DAILY OPS ALL: OK ==="
