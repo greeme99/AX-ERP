@@ -58,6 +58,15 @@ export function IntegrityCheckPanel({
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!selectedRow) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedRow(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedRow]);
+
   async function runCheck() {
     if (!token) return;
     setRunning(true);

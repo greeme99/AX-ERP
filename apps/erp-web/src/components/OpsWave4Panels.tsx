@@ -41,7 +41,7 @@ export function KpiTrendPanel({
     <div id="fin-kpi-trend" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          최근 6개월 재무 · 원가 KPI 추이 (Ops Wave 4·24)
+          최근 6개월 재무 · 원가 KPI 추이 (Ops Wave 4·24·29)
           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
             {series.length}개월
           </span>
@@ -71,9 +71,18 @@ export function KpiTrendPanel({
         </div>
       </div>
       <div className="mb-3 flex flex-wrap gap-4 text-[11px] text-slate-600">
-        <span>평균 미결 AR <b className="text-blue-700">{fmt(data?.avgOpenAr)}</b></span>
-        <span>평균 미결 AP <b className="text-amber-700">{fmt(data?.avgOpenAp)}</b></span>
-        <span>평균 총원가 <b className="text-emerald-700">{fmt(data?.avgTotalCost)}</b></span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-full bg-blue-500" />
+          평균 미결 AR <b className="text-blue-700">{fmt(data?.avgOpenAr)}</b>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-full bg-amber-500" />
+          평균 미결 AP <b className="text-amber-700">{fmt(data?.avgOpenAp)}</b>
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
+          평균 총원가 <b className="text-emerald-700">{fmt(data?.avgTotalCost)}</b>
+        </span>
       </div>
       {series.length === 0 ? (
         <div className="py-3 text-center text-[11px] text-slate-400">
