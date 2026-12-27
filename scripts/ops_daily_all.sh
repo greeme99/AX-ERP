@@ -36,6 +36,7 @@ S_CLEANUP="$(run_step cleanup "${SCRIPT_DIR}/ops_cleanup.sh")"
 
 ERP_TABLES="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='erp';" 2>/dev/null || echo 0)"
 DLQ_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM erp.outbox WHERE archived_at IS NOT NULL;" 2>/dev/null || echo 0)"
+API_HEALTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${ERP_URL:-http://127.0.0.1:4020}/health" 2>/dev/null || echo 000)"
 DISK_PCT="$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')"
 GIT_HEAD="$(git -C "${REPO_DIR}" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 
@@ -43,6 +44,7 @@ cat > "${REPORT}" <<EOF
 {
   "timestamp": "$(date -Iseconds)",
   "git_head": "${GIT_HEAD}",
+  "api_health_code": ${API_HEALTH_CODE},
   "erp_tables": ${ERP_TABLES},
   "dlq_count": ${DLQ_COUNT},
   "disk_pct": ${DISK_PCT},

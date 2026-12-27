@@ -61,21 +61,22 @@ export function AuditLogSearchPanel({
     <div id="ops-audit-search" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          감사로그 다중 필터 검색 (Ops Wave 5·19)
+          감사로그 다중 필터 검색 (Ops Wave 5·19·26)
           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
             {rows.length}건
           </span>
         </h3>
         <button
           type="button"
+          disabled={rows.length === 0}
           onClick={() =>
             downloadCsv(
-              `audit-search-${companyCode}.csv`,
+              `audit-search-${companyCode}${from || to ? `-${from || "start"}-to-${to || "now"}` : ""}.csv`,
               ["시각", "테이블", "액션", "대상키", "실행자"],
               rows.map((r) => [r.createdAt, r.tableName, r.action, r.pkValue, r.actorSub ?? ""]),
             )
           }
-          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
         >
           CSV
         </button>
@@ -297,7 +298,7 @@ export function MissingStdCostPanel({
     <div id="mfg-missing-cost" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11·13·17·25)
+          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11·13·17·25·26)
           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
             {filteredRows.length} / {rows.length}건
           </span>
@@ -360,6 +361,17 @@ export function MissingStdCostPanel({
             className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
           >
             새로고침
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setTypeFilter("ALL");
+              setBaseCost("0");
+            }}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            초기화
           </button>
         </div>
       </div>

@@ -261,7 +261,7 @@ export function KpiSnapshotPanel({ token, companyCode, periodKey }: { token: str
     <div id="fin-kpi-snap" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          월별 재무/원가 KPI 스냅샷 · 전월 대비 증감 (Ops Wave 1·14·20)
+          월별 재무/원가 KPI 스냅샷 · 전월 대비 증감 (Ops Wave 1·14·20·26)
           <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
             {rows.length}건
           </span>
@@ -269,6 +269,7 @@ export function KpiSnapshotPanel({ token, companyCode, periodKey }: { token: str
         <div className="flex items-center gap-1.5">
           <button
             type="button"
+            disabled={rows.length === 0}
             onClick={() =>
               downloadCsv(
                 `kpi-snapshots-${companyCode}.csv`,
@@ -283,9 +284,16 @@ export function KpiSnapshotPanel({ token, companyCode, periodKey }: { token: str
                 ]),
               )
             }
-            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50"
           >
             CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            새로고침
           </button>
           <button type="button" disabled={!token} onClick={() => void capture()} className="rounded bg-tabactive px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-50">
             {periodKey} 스냅샷 저장
