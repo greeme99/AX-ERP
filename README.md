@@ -8,7 +8,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 | 영역 | 경로 | 설명 |
 |---|---|---|
-| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0017` 마이그레이션, 59 tables) |
+| **Rust ERP Core API** | `services/crates/ax-erp-api` | Axum 0.7 + sqlx 0.8 + PostgreSQL `axedp.erp` (`:4020`, `0001`~`0019` 마이그레이션, 62 tables) |
 | **Next.js 15 통합 웹 UI** | `apps/erp-web` | 9대 영역 전체 메뉴, 전채널 수주, `SmartGrid`, `TabbedObjectPage`, `사용자 가이드`, PKCE SSO + `refresh_token` 자동 갱신 (`:5184`) |
 | **Outbox Relay Worker** | `services/crates/ax-erp-worker` | CloudEvents `1.0` 멀티 라우팅(`WMS`/`EIS`/`CRM`/`Archive`), 재시도 및 DLQ |
 | **공통 / 도메인 / 동기화** | `services/crates/{erp-core,erp-domain,erp-master-sync}` | Keycloak RS256 JWKS(`aud=ax-erp-api`, `sub`), 동적 채번(`{SEQ:N}`), MDM/WMS/CRM 멱등 동기화 |
@@ -17,7 +17,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 ## 구현 완료 범위
 
-### 1. 코어 도메인 & 마이그레이션 (`0001`~`0017`)
+### 1. 코어 도메인 & 마이그레이션 (`0001`~`0019`)
 - **Wave 1 O2C & 전채널 수주 (`0012`)**: 고객·수주(`B2B_CRM`, `B2B_PRM`, `B2C`, `ONLINE`, `D2C`)·출하지시·WMS 출고소비(멱등)·송장/AR/매출인식
 - **Phase 2 코어 (`0002`~`0011`)**: Procurement(MM), Inventory/LOT·Serial(FIFO), Production/MRP(MES 대사), Quality(QMS/SPC `Cp·Cpk`/CAPA), FI/CO(복식부기/시산표/AR·AP/`KR_VAT_10`), Engineering(BOM/ECO), SCM(예측/MAPE/S&OP), `MFDS` 우선 UDI/Genealogy, 환율·가격정책·원가 실행
 - **Wave A — SAP 데이터 정합성 (`0013`)**: `erp.audit_logs`(`before/after JSON`), `erp.fiscal_period_closes` 유니크 잠금, `ensure_period_open()`(`HTTP 409`), `SY-007` 감사로그 / `FI-007` 월말마감 UI
@@ -28,6 +28,10 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Wave F — 실투입·WIP·외주 (`0017`)**: `GET /costing/labor-hours`, 기말 재공품(`wip_valuations`), 외주 사급·유상(`subcontract_orders`, `PP-008`)
 - **Wave G — 탭형 상세 & 정형 인쇄**: 4탭 `TabbedObjectPage.tsx`(헤더 요약 · 전체 필드 · 결재선·이력 · 감사이력) + `@media print` A4 출력 규칙
 - **Wave H — 외화평가 & 권한 매트릭스**: `GET /finance/fx-revaluation`(`FI-010`), `GET /system/rbac-matrix`(`SY-005`)
+- **Wave I — 3-Way Matching & 배치 모니터 (`0018`)**: `PO↔GR↔IV` 허용오차(`±2%`) 대사(`MATCHED`/`HOLD_PRICE`/`HOLD_QTY`/`HOLD_BOTH`), `SY-002` 배치·스케줄 모니터(`SM37`)
+- **Wave J — 2단계 원가배부 · 공헌이익 · COPQ**: `POST /costing/allocate-2stage`(보조→제조→품목, 잔여 보정 오차 `0`), `GET /finance/profitability`(`FI-018`), `GET /quality/copq`(`QM-015`)
+- **Wave K — 정형 A4 문서 & 프리셋**: `PrintDocument.tsx`(`거래명세서` · `발주서` · `회계전표` · `CoA 성적서`), `ListReport` `localStorage` 검색/필터 프리셋 저장·불러오기
+- **Wave L — 내부거래 페어링 & 리콜 시뮬레이션 (`0019`)**: `POST /logistics/intercompany`(`SO-IC-*` + `PO-IC-*` 동시 생성), `POST /quality/recall-simulate`(`QM-012` LOT 역추적)
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템
