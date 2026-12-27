@@ -28,11 +28,13 @@ DISK_MAX_PCT="${DISK_MAX_PCT:-90}"
 DISK_PCT="$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')"
 PG_STATUS="$(docker inspect -f '{{.State.Status}}' "${PG_CONTAINER}" 2>/dev/null || echo missing)"
 KC_CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/realms/ax-enterprise/.well-known/openid-configuration || echo 000)"
+AUTH_401="$(curl -s -o /dev/null -w '%{http_code}' "${ERP_URL}/api/v1/system/runtime-status" || echo 000)"
 echo "DB_PG ${PG_CONTAINER} -> ${PG_STATUS}"
 echo "KEYCLOAK :8081 -> HTTP ${KC_CODE}"
+echo "AUTH_401 /system/runtime-status -> HTTP ${AUTH_401}"
 echo "DISK / usage -> ${DISK_PCT}% (max ${DISK_MAX_PCT}%)"
 
-if [[ "${API_CODE}" != "200" || "${WEB_CODE}" != "200" || "${WORKER_CNT}" -lt 1 || "${PG_STATUS}" != "running" || "${KC_CODE}" != "200" || "${DISK_PCT}" -ge "${DISK_MAX_PCT}" ]]; then
+if [[ "${API_CODE}" != "200" || "${WEB_CODE}" != "200" || "${WORKER_CNT}" -lt 1 || "${PG_STATUS}" != "running" || "${KC_CODE}" != "200" || "${AUTH_401}" != "401" || "${DISK_PCT}" -ge "${DISK_MAX_PCT}" ]]; then
   echo "OPS CHECK: FAILED" >&2
   exit 1
 fi

@@ -85,7 +85,9 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Ops Wave 10 — 운영 고도화 (`0040`)**: 정합성 점검 미조치 24h+ 에스컬레이션(`GET /system/integrity-checks/escalations`), 공정 스크랩 경보 원인 메모(`POST /production/scrap-alerts/:orderId/note`), 감사로그/DLQ 모달 JSON 복사 버튼, `ops_daily_all.sh` `ops_selftest` 연동
 - **Ops Wave 11 — 운영 고도화**: Outbox DLQ 유형별 적체 집계(`GET /system/outbox-dlq/summary`), 표준원가 `baseCost` 입력 UI, `시스템 > 감사로그` 빠른 이동 앵커 바, `ops_daily_all.sh` `erp_tables`·`disk_pct` 기록 및 `GET /system/ops-status`
 - **Ops Wave 12 — 운영 고도화**: 정합성 점검 `미조치만` 필터, 원가 이상 징후 `periodKey` 필터, 모달 JSON `"복사됨 ✓"` 피드백, `ops_check.sh` PostgreSQL/Keycloak 헬스 추가
-- **Ops Wave 13 — 운영 고도화**: 재오픈 이력 CSV, 표준원가 미등록 품목유형 필터, `OpsSummaryCard` 점검 시각 툴팁, `시스템 > 감사로그` `↑ 맨 위로` 버튼 (총 **87개 테이블**)
+- **Ops Wave 13 — 운영 고도화**: 재오픈 이력 CSV, 표준원가 미등록 품목유형 필터, `OpsSummaryCard` 점검 시각 툴팁, `시스템 > 감사로그` `↑ 맨 위로` 버튼
+- **Ops Wave 14 — 운영 고도화**: `AuditLogSearchPanel` `actorSub` 입력 필터, `KpiSnapshotPanel` CSV, `재무·원가 > 월말마감` 빠른 이동 앵커 바, `ops_selftest.sh` cron 점검, `ops_daily_all.sh` `git_head` 기록
+- **Ops Wave 15 — 운영 고도화**: DLQ 유형별 배지 클릭 필터링 토글, `MissingStdCostPanel` CSV 필터 반영, `월말마감` `↑ 맨 위로` 버튼, `ops_check.sh` 무토큰 `401` fail-closed 확인 (총 **87개 테이블**)
 
 ### 운영 스크립트 (7종)
 

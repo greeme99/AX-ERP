@@ -10,6 +10,7 @@ const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("ko-KR");
 export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
   const [rows, setRows] = useState<any[]>([]);
   const [byType, setByType] = useState<{ type: string; count: number }[]>([]);
+  const [typeFilter, setTypeFilter] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [detail, setDetail] = useState<any>(null);
   const [copied, setCopied] = useState(false);
@@ -119,16 +120,29 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
       </div>
       {byType.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1.5">
-          {byType.map((b) => (
-            <span key={b.type} className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
-              {b.type}: {b.count}건
-            </span>
-          ))}
+          {byType.map((b) => {
+            const active = typeFilter === b.type;
+            return (
+              <button
+                key={b.type}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setTypeFilter((cur) => (cur === b.type ? "" : b.type))}
+                className={`rounded border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                  active
+                    ? "border-rose-600 bg-rose-600 text-white"
+                    : "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                }`}
+              >
+                {b.type}: {b.count}건{active ? " ✕" : ""}
+              </button>
+            );
+          })}
         </div>
       )}
       {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="space-y-1.5 text-xs">
-        {rows.map((r) => (
+        {(typeFilter ? rows.filter((r) => r.type === typeFilter) : rows).map((r) => (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 px-3 py-1.5">
             <label className="flex cursor-pointer items-center gap-2">
               <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggleId(r.id)} />

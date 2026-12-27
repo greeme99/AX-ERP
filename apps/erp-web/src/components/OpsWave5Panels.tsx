@@ -298,9 +298,9 @@ export function MissingStdCostPanel({
             type="button"
             onClick={() =>
               downloadCsv(
-                `missing-std-costs-${companyCode}-${periodKey}.csv`,
+                `missing-std-costs-${companyCode}-${periodKey}-${typeFilter}.csv`,
                 ["품목코드", "품목명", "유형", "상태", "구분"],
-                rows.map((r) => [r.itemCode, r.itemName, r.itemType, r.status, r.issueType]),
+                filteredRows.map((r) => [r.itemCode, r.itemName, r.itemType, r.status, r.issueType]),
               )
             }
             className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"

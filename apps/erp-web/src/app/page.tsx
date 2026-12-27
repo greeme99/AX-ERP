@@ -2234,6 +2234,15 @@ export default function ErpShellPage() {
               <KpiComparePanel token={token} periodKey={period} />
               <CostAnomalyPanel token={token} companyCode={companyCode} />
               <PeriodReopenPanel token={token} companyCode={companyCode} periodKey={period} />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  ↑ 맨 위로
+                </button>
+              </div>
               <CarryForwardPanel token={token} companyCode={companyCode} periodKey={period} />
               <ClosingChecklistPanel token={token} companyCode={companyCode} periodKey={period} />
               <ListReport
