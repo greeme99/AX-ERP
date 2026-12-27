@@ -118,7 +118,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Ops Wave 43 — 웹훅 사전 테스트 CLI**: [ops_notify_test.sh](scripts/ops_notify_test.sh) (`--dry-run` 지원) 추가 및 `ops_selftest.sh` 등록
 - **Ops Wave 44 — 요약 연동·런북 최신화**: `ops_daily_all.sh` 종료 시 `ops_summary.sh 1` 1줄 요약 자동 출력, `cutover-runbook.md` 신규 CLI 사용법 반영
 
-### 운영 스크립트 (7종)
+### 운영 스크립트 (9종)
 
 | 스크립트 | 역할 |
 |---|---|
@@ -127,8 +127,10 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 | [ops_backup.sh](scripts/ops_backup.sh) | `erp` 스키마 gzip 백업 (`backups/`, 최신 7개 보관) |
 | [ops_restore_test.sh](scripts/ops_restore_test.sh) | 최신 백업 `gzip -t` 무결성 검사 및 임시 DB 복원 드라이런 |
 | [ops_cleanup.sh](scripts/ops_cleanup.sh) | 오래된 `logs/`(14개)·`backups/`(7개) 자동 정리 |
-| [ops_selftest.sh](scripts/ops_selftest.sh) | 운영 스크립트 7종 문법(`bash -n`)·실행권한 자가점검 |
-| [ops_daily_all.sh](scripts/ops_daily_all.sh) | 위 6개 일괄 실행 + `logs/ops_daily_*.json` 리포트(`erp_tables`·`disk_pct` 포함) |
+| [ops_selftest.sh](scripts/ops_selftest.sh) | 운영 스크립트 9종 문법(`bash -n`)·실행권한 자가점검 |
+| [ops_daily_all.sh](scripts/ops_daily_all.sh) | 위 점검 일괄 실행 + `logs/ops_daily_*.json` 리포트 + 1줄 요약 자동 출력 |
+| [ops_summary.sh](scripts/ops_summary.sh) | 최신 일일 점검 리포트 1줄 요약 및 최근 N건 추이 조회 (`[COUNT=1]`) |
+| [ops_notify_test.sh](scripts/ops_notify_test.sh) | `OPS_WEBHOOK_URL` 웹훅 연동 사전 테스트 (`--dry-run` 지원) |
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템
