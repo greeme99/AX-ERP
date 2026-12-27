@@ -110,6 +110,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Ops Wave 35 — 마일스톤 마감**: `ops.cron.example` 보존 정책(`KEEP_LOGS`·`KEEP_BACKUPS`)·`DISK_WARN_MAX` 템플릿, `ops_daily_all.sh` 디스크 조기 경고 로그, `KpiSnapshotPanel` 저장 `window.confirm`, `Ops Wave 1~35` 문서 총정리
 - **Ops Wave 36 — 운영 고도화**: `ops_daily_all.sh` 디스크 경고 웹훅 `WARNING` 알림, `ScrapAlertPanel` 임계치 저장 `window.confirm`, `AuditLogSearchPanel` 행 클릭 상세 보기 툴팁
 - **Ops Wave 37 — 운영 고도화**: `ops_daily_all.sh` `latest_backup_file` 기록, `CostAnomalyPanel` `ACK 해제` `window.confirm`, `IntegrityCheckPanel` 행 클릭 툴팁
+- **Ops Wave 38 — 운영 고도화**: `ops_daily_all.sh` `outbox_pending_count` 기록, `ScrapAlertPanel` 메모 버튼 툴팁, `CostAnomalyPanel` `ACK` `window.confirm` 추가
 
 ### 운영 스크립트 (7종)
 

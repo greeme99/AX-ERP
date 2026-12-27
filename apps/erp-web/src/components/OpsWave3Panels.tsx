@@ -475,6 +475,7 @@ export function ScrapAlertPanel({
                 <td className="py-1.5">
                   <button
                     type="button"
+                    title="클릭하여 스크랩 원인 메모 등록/수정"
                     onClick={() => void saveCauseNote(r.id, r.causeNote)}
                     className={`rounded border px-2 py-0.5 text-[10px] hover:opacity-90 ${
                       r.causeNote

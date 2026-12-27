@@ -440,6 +440,7 @@ export function CostAnomalyPanel({
 
   async function ackOne(id: string) {
     if (!token) return;
+    if (!window.confirm("이 원가 이상 징후를 확인(ACK) 처리하시겠습니까?")) return;
     setMsg("");
     try {
       await erpFetch(

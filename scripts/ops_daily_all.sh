@@ -47,6 +47,7 @@ echo "---"
 S_CLEANUP="$(run_step cleanup "${SCRIPT_DIR}/ops_cleanup.sh")"
 
 ERP_TABLES="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='erp';" 2>/dev/null || echo 0)"
+OUTBOX_PENDING_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM erp.outbox WHERE published_at IS NULL AND archived_at IS NULL;" 2>/dev/null || echo 0)"
 DLQ_COUNT="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM erp.outbox WHERE archived_at IS NOT NULL;" 2>/dev/null || echo 0)"
 API_HEALTH_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${ERP_URL:-http://127.0.0.1:4020}/health" 2>/dev/null || echo 000)"
 AUTH_401_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${ERP_URL:-http://127.0.0.1:4020}/api/v1/system/runtime-status" 2>/dev/null || echo 000)"
@@ -81,6 +82,7 @@ cat > "${REPORT}" <<EOF
   "api_count": ${API_COUNT},
   "worker_count": ${WORKER_COUNT},
   "erp_tables": ${ERP_TABLES},
+  "outbox_pending_count": ${OUTBOX_PENDING_COUNT},
   "dlq_count": ${DLQ_COUNT},
   "disk_pct": ${DISK_PCT},
   "ops_selftest": "$(echo "${S_SELF}" | tail -n 1)",
