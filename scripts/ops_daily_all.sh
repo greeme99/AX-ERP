@@ -5,6 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 LOG_DIR="${LOG_DIR:-${REPO_DIR}/logs}"
+PG_CONTAINER="${PG_CONTAINER:-ax-postgres}"
 mkdir -p "${LOG_DIR}"
 TS="$(date +%Y%m%d_%H%M%S)"
 REPORT="${LOG_DIR}/ops_daily_${TS}.json"
@@ -33,9 +34,14 @@ S_RESTORE="$(run_step restore "${SCRIPT_DIR}/ops_restore_test.sh")"
 echo "---"
 S_CLEANUP="$(run_step cleanup "${SCRIPT_DIR}/ops_cleanup.sh")"
 
+ERP_TABLES="$(docker exec "${PG_CONTAINER}" psql -U greeme -d axedp -t -A -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='erp';" 2>/dev/null || echo 0)"
+DISK_PCT="$(df -P / | awk 'NR==2 {gsub("%","",$5); print $5}')"
+
 cat > "${REPORT}" <<EOF
 {
   "timestamp": "$(date -Iseconds)",
+  "erp_tables": ${ERP_TABLES},
+  "disk_pct": ${DISK_PCT},
   "ops_selftest": "$(echo "${S_SELF}" | tail -n 1)",
   "ops_check": "$(echo "${S_CHECK}" | tail -n 1)",
   "ops_sso_check": "$(echo "${S_SSO}" | tail -n 1)",

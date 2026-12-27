@@ -49,7 +49,7 @@ export function AuditLogSearchPanel({
   }, [search]);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div id="ops-audit-search" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
           감사로그 다중 필터 검색 (Ops Wave 5)
@@ -201,6 +201,7 @@ export function MissingStdCostPanel({
   periodKey: string;
 }) {
   const [rows, setRows] = useState<any[]>([]);
+  const [baseCost, setBaseCost] = useState("0");
   const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
@@ -227,7 +228,7 @@ export function MissingStdCostPanel({
     try {
       const res = await erpFetch<{ inserted?: number }>(
         "/api/v1/finance/missing-std-costs/seed-drafts",
-        { method: "POST", body: JSON.stringify({ companyCode, periodKey, baseCost: 0 }) },
+        { method: "POST", body: JSON.stringify({ companyCode, periodKey, baseCost: Number(baseCost) || 0 }) },
         token,
       );
       setMsg(`초안 표준원가 ${res?.inserted ?? 0}건 등록 완료`);
@@ -241,9 +242,19 @@ export function MissingStdCostPanel({
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7)
+          표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11)
         </h3>
         <div className="flex items-center gap-1.5">
+          <label className="flex items-center gap-1 text-[11px] text-slate-600">
+            기본단가
+            <input
+              type="number"
+              min={0}
+              value={baseCost}
+              onChange={(e) => setBaseCost(e.target.value)}
+              className="w-20 rounded border border-slate-300 px-1.5 py-0.5 text-right text-xs"
+            />
+          </label>
           <button
             type="button"
             disabled={!token || rows.length === 0}

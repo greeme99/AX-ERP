@@ -8,14 +8,23 @@ const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("ko-KR");
 
 export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
   const [rows, setRows] = useState<any[]>([]);
+  const [byType, setByType] = useState<{ type: string; count: number }[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [detail, setDetail] = useState<any>(null);
   const [msg, setMsg] = useState("");
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await erpFetch<any[]>("/api/v1/system/outbox-dlq", {}, token);
+      const [res, sum] = await Promise.all([
+        erpFetch<any[]>("/api/v1/system/outbox-dlq", {}, token),
+        erpFetch<{ byType?: { type: string; count: number }[] }>(
+          "/api/v1/system/outbox-dlq/summary",
+          {},
+          token,
+        ).catch(() => ({ byType: [] })),
+      ]);
       setRows(Array.isArray(res) ? res : []);
+      setByType(Array.isArray(sum?.byType) ? sum.byType : []);
       setSelected([]);
     } catch {
       // silent
@@ -93,9 +102,9 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div id="ops-dlq" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-bold text-slate-900">Outbox DLQ 개별 이벤트 운영 콘솔 (Ops Wave 1·6)</h3>
+        <h3 className="text-xs font-bold text-slate-900">Outbox DLQ 개별 이벤트 운영 콘솔 (Ops Wave 1·6·11)</h3>
         <div className="flex items-center gap-1.5">
           {selected.length > 0 && (
             <>
@@ -106,6 +115,15 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
           <button type="button" onClick={() => void load()} className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">새로고침</button>
         </div>
       </div>
+      {byType.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {byType.map((b) => (
+            <span key={b.type} className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+              {b.type}: {b.count}건
+            </span>
+          ))}
+        </div>
+      )}
       {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="space-y-1.5 text-xs">
         {rows.map((r) => (
