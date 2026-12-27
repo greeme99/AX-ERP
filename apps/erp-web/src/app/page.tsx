@@ -652,12 +652,16 @@ export default function ErpShellPage() {
             </button>
             {bellOpen && (
               <div className="absolute right-0 top-10 z-30 w-80 rounded-xl border border-slate-200 bg-white p-3 text-slate-900 shadow-lg">
-                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                <button
+                  type="button"
+                  onClick={() => navigate("system", "audit")}
+                  className="mb-2 flex w-full items-center justify-between gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800 hover:bg-amber-100"
+                >
                   <span className="font-bold">운영 경보 ({opsAlerts?.totalCount ?? 0})</span>
                   <span>
-                    DLQ {opsAlerts?.outboxDlq ?? 0} · 재오픈 {opsAlerts?.pendingReopen ?? 0} · 점검 {opsAlerts?.unresolvedChecks ?? 0}
+                    DLQ {opsAlerts?.outboxDlq ?? 0} · 재오픈 {opsAlerts?.pendingReopen ?? 0} · 점검 {opsAlerts?.unresolvedChecks ?? 0} →
                   </span>
-                </div>
+                </button>
                 <div className="mb-2 flex items-center justify-between text-xs font-bold">
                   <button
                     type="button"

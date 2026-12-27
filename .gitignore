@@ -18,3 +18,4 @@ prototype/frontend/dist/
 *.log
 services/target/
 backups/
+logs/

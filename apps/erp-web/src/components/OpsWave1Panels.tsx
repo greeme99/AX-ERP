@@ -8,12 +8,14 @@ const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("ko-KR");
 
 export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
   const [rows, setRows] = useState<any[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
   const [msg, setMsg] = useState("");
   const load = useCallback(async () => {
     if (!token) return;
     try {
       const res = await erpFetch<any[]>("/api/v1/system/outbox-dlq", {}, token);
       setRows(Array.isArray(res) ? res : []);
+      setSelected([]);
     } catch {
       // silent
     }
@@ -21,6 +23,10 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  function toggleId(id: string) {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
 
   async function retryOne(id: string) {
     if (!token) return;
@@ -44,17 +50,59 @@ export function OutboxDlqConsolePanel({ token }: { token: string | null }) {
     }
   }
 
+  async function bulkRetry() {
+    if (!token || selected.length === 0) return;
+    try {
+      const res = await erpFetch<{ requeued?: number }>(
+        "/api/v1/system/outbox-dlq/bulk-retry",
+        { method: "POST", body: JSON.stringify({ ids: selected }) },
+        token,
+      );
+      setMsg(`선택 재발행 완료 (${res?.requeued ?? 0}건)`);
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function bulkDiscard() {
+    if (!token || selected.length === 0) return;
+    if (!window.confirm(`선택한 DLQ 이벤트 ${selected.length}건을 영구 폐기하시겠습니까?`)) return;
+    try {
+      const res = await erpFetch<{ discarded?: number }>(
+        "/api/v1/system/outbox-dlq/bulk-discard",
+        { method: "POST", body: JSON.stringify({ ids: selected }) },
+        token,
+      );
+      setMsg(`선택 폐기 완료 (${res?.discarded ?? 0}건)`);
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-xs font-bold text-slate-900">Outbox DLQ 개별 이벤트 운영 콘솔 (Ops Wave 1)</h3>
-        <button type="button" onClick={() => void load()} className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">새로고침</button>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-bold text-slate-900">Outbox DLQ 개별 이벤트 운영 콘솔 (Ops Wave 1·6)</h3>
+        <div className="flex items-center gap-1.5">
+          {selected.length > 0 && (
+            <>
+              <button type="button" onClick={() => void bulkRetry()} className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white">선택 재발행 ({selected.length})</button>
+              <button type="button" onClick={() => void bulkDiscard()} className="rounded bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white">선택 폐기 ({selected.length})</button>
+            </>
+          )}
+          <button type="button" onClick={() => void load()} className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">새로고침</button>
+        </div>
       </div>
       {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="space-y-1.5 text-xs">
         {rows.map((r) => (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 px-3 py-1.5">
-            <span><b className="font-mono text-[11px]">{String(r.id).slice(0, 8)}</b> · {r.type} (시도 {r.attempts}회)</span>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggleId(r.id)} />
+              <span><b className="font-mono text-[11px]">{String(r.id).slice(0, 8)}</b> · {r.type} (시도 {r.attempts}회)</span>
+            </label>
             <div className="flex gap-1.5">
               <button type="button" onClick={() => void retryOne(r.id)} className="rounded bg-amber-600 px-2 py-0.5 text-[10px] text-white">재발행</button>
               <button type="button" onClick={() => void discardOne(r.id)} className="rounded bg-rose-600 px-2 py-0.5 text-[10px] text-white">폐기</button>

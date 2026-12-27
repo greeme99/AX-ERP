@@ -337,14 +337,16 @@ export function CostAnomalyPanel({
   companyCode: string;
 }) {
   const [thresholdPct, setThresholdPct] = useState("10");
+  const [onlyUnacked, setOnlyUnacked] = useState(false);
   const [rows, setRows] = useState<any[]>([]);
+  const [msg, setMsg] = useState("");
 
   const load = useCallback(async () => {
     if (!token) return;
     try {
       const th = Number(thresholdPct) || 10;
       const res = await erpFetch<{ items?: any[] }>(
-        `/api/v1/finance/cost-anomalies?companyCode=${encodeURIComponent(companyCode)}&thresholdPct=${th}`,
+        `/api/v1/finance/cost-anomalies?companyCode=${encodeURIComponent(companyCode)}&thresholdPct=${th}&onlyUnacked=${onlyUnacked}`,
         {},
         token,
       );
@@ -352,19 +354,39 @@ export function CostAnomalyPanel({
     } catch {
       // silent
     }
-  }, [token, companyCode, thresholdPct]);
+  }, [token, companyCode, thresholdPct, onlyUnacked]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  async function ackOne(id: string) {
+    if (!token) return;
+    setMsg("");
+    try {
+      await erpFetch(
+        `/api/v1/finance/cost-anomalies/${id}/ack`,
+        { method: "POST", body: JSON.stringify({ companyCode, ackNote: "운영자 확인" }) },
+        token,
+      );
+      setMsg("이상 징후 확인(ACK) 완료");
+      await load();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          원가 · 수익성 이상 징후 탐지 (Ops Wave 2)
+          원가 · 수익성 이상 징후 탐지 (Ops Wave 2·6)
         </h3>
-        <div className="flex items-center gap-1.5 text-xs">
+        <div className="flex items-center gap-2 text-xs">
+          <label className="flex cursor-pointer items-center gap-1 text-[11px] text-slate-600">
+            <input type="checkbox" checked={onlyUnacked} onChange={(e) => setOnlyUnacked(e.target.checked)} />
+            미확인만
+          </label>
           <label className="flex items-center gap-1 text-[11px] text-slate-600">
             임계치(%)
             <input
@@ -381,7 +403,7 @@ export function CostAnomalyPanel({
             onClick={() =>
               downloadCsv(
                 `cost-anomalies-${companyCode}.csv`,
-                ["기간", "품목ID", "유형", "표준단가", "실제단가", "총차이", "차이율(%)"],
+                ["기간", "품목ID", "유형", "표준단가", "실제단가", "총차이", "차이율(%)", "확인시각"],
                 rows.map((r) => [
                   r.periodKey,
                   r.itemId,
@@ -390,6 +412,7 @@ export function CostAnomalyPanel({
                   r.actualPrice,
                   r.totalVariance,
                   r.variancePct,
+                  r.ackedAt ?? "",
                 ]),
               )
             }
@@ -406,6 +429,7 @@ export function CostAnomalyPanel({
           </button>
         </div>
       </div>
+      {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
@@ -416,7 +440,8 @@ export function CostAnomalyPanel({
               <th className="py-1.5 pr-2 text-right">표준단가</th>
               <th className="py-1.5 pr-2 text-right">실제단가</th>
               <th className="py-1.5 pr-2 text-right">총차이</th>
-              <th className="py-1.5 text-right">차이율(%)</th>
+              <th className="py-1.5 pr-2 text-right">차이율(%)</th>
+              <th className="py-1.5 text-right">확인</th>
             </tr>
           </thead>
           <tbody>
@@ -432,12 +457,19 @@ export function CostAnomalyPanel({
                 <td className="py-1.5 pr-2 text-right">{fmt(r.stdPrice)}</td>
                 <td className="py-1.5 pr-2 text-right">{fmt(r.actualPrice)}</td>
                 <td className="py-1.5 pr-2 text-right">{fmt(r.totalVariance)}</td>
-                <td className="py-1.5 text-right font-semibold text-rose-600">{r.variancePct}%</td>
+                <td className="py-1.5 pr-2 text-right font-semibold text-rose-600">{r.variancePct}%</td>
+                <td className="py-1.5 text-right">
+                  {r.ackedAt ? (
+                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">ACK</span>
+                  ) : (
+                    <button type="button" onClick={() => void ackOne(r.id)} className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-white">ACK</button>
+                  )}
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-3 text-center text-[11px] text-slate-400">
+                <td colSpan={8} className="py-3 text-center text-[11px] text-slate-400">
                   임계치({thresholdPct}%)를 초과하는 원가 이상 징후가 없습니다.
                 </td>
               </tr>

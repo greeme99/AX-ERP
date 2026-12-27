@@ -1,15 +1,43 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# AX-ERP Daily Operational Verification Suite (check + SSO + backup + restore dry-run)
+# AX-ERP Daily Operational Verification Suite (check + SSO + backup + restore dry-run + JSON report)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+LOG_DIR="${LOG_DIR:-${REPO_DIR}/logs}"
+mkdir -p "${LOG_DIR}"
+TS="$(date +%Y%m%d_%H%M%S)"
+REPORT="${LOG_DIR}/ops_daily_${TS}.json"
+
+run_step() {
+  local name="$1"
+  local cmd="$2"
+  if "${cmd}"; then
+    echo "OK"
+  else
+    echo "FAIL"
+    return 1
+  fi
+}
 
 echo "=== AX-ERP DAILY OPS ALL START ($(date -Iseconds)) ==="
-"${SCRIPT_DIR}/ops_check.sh"
+S_CHECK="$(run_step check "${SCRIPT_DIR}/ops_check.sh")"
 echo "---"
-"${SCRIPT_DIR}/ops_sso_check.sh"
+S_SSO="$(run_step sso "${SCRIPT_DIR}/ops_sso_check.sh")"
 echo "---"
-"${SCRIPT_DIR}/ops_backup.sh"
+S_BACKUP="$(run_step backup "${SCRIPT_DIR}/ops_backup.sh")"
 echo "---"
-"${SCRIPT_DIR}/ops_restore_test.sh"
+S_RESTORE="$(run_step restore "${SCRIPT_DIR}/ops_restore_test.sh")"
+
+cat > "${REPORT}" <<EOF
+{
+  "timestamp": "$(date -Iseconds)",
+  "ops_check": "$(echo "${S_CHECK}" | tail -n 1)",
+  "ops_sso_check": "$(echo "${S_SSO}" | tail -n 1)",
+  "ops_backup": "$(echo "${S_BACKUP}" | tail -n 1)",
+  "ops_restore_test": "$(echo "${S_RESTORE}" | tail -n 1)",
+  "status": "OK"
+}
+EOF
+echo "REPORT SAVED: ${REPORT}"
 echo "=== DAILY OPS ALL: OK ==="

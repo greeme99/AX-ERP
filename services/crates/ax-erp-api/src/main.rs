@@ -25,6 +25,7 @@ mod ops_wave2;
 mod ops_wave3;
 mod ops_wave4;
 mod ops_wave5;
+mod ops_wave6;
 mod waves_awaz;
 mod waves_yab;
 
@@ -174,6 +175,7 @@ async fn main() {
         .merge(ops_wave3::routes())
         .merge(ops_wave4::routes())
         .merge(ops_wave5::routes())
+        .merge(ops_wave6::routes())
         .merge(dashboard::routes())
         .merge(shipment_reservation::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), require_jwt));

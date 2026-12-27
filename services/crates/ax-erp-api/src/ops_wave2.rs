@@ -269,6 +269,7 @@ async fn run_integrity_check(
 struct CostAnomalyQuery {
     company_code: Option<String>,
     threshold_pct: Option<f64>,
+    only_unacked: Option<bool>,
 }
 
 async fn list_cost_anomalies(
@@ -281,6 +282,7 @@ async fn list_cost_anomalies(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let threshold_pct = q.threshold_pct.unwrap_or(10.0).clamp(0.0, 500.0);
+    let only_unacked = q.only_unacked.unwrap_or(false);
 
     let rows: Vec<(
         Uuid,
@@ -292,22 +294,29 @@ async fn list_cost_anomalies(
         Decimal,
         Decimal,
         Decimal,
+        Option<DateTime<Utc>>,
+        Option<String>,
+        Option<String>,
     )> = sqlx::query_as(
         r#"
-        SELECT id, company_code, period_key, item_id,
-               std_qty, std_price, actual_price, total_variance,
+        SELECT v.id, v.company_code, v.period_key, v.item_id,
+               v.std_qty, v.std_price, v.actual_price, v.total_variance,
                CASE
-                 WHEN (std_qty * std_price) > 0
-                   THEN ROUND((ABS(total_variance) / (std_qty * std_price)) * 100, 2)
+                 WHEN (v.std_qty * v.std_price) > 0
+                   THEN ROUND((ABS(v.total_variance) / (v.std_qty * v.std_price)) * 100, 2)
                  ELSE 0
-               END AS variance_pct
-        FROM erp.cost_variances
-        WHERE ($1::text IS NULL OR company_code = $1)
-        ORDER BY created_at DESC
+               END AS variance_pct,
+               a.acked_at, a.acked_by, a.ack_note
+        FROM erp.cost_variances v
+        LEFT JOIN erp.cost_anomaly_acks a ON a.variance_id = v.id
+        WHERE ($1::text IS NULL OR v.company_code = $1)
+          AND ($2::bool = false OR a.variance_id IS NULL)
+        ORDER BY v.created_at DESC
         LIMIT 200
         "#,
     )
     .bind(cc)
+    .bind(only_unacked)
     .fetch_all(&state.pool)
     .await?;
 
@@ -327,6 +336,9 @@ async fn list_cost_anomalies(
                 "actualPrice": r.6,
                 "totalVariance": r.7,
                 "variancePct": r.8,
+                "ackedAt": r.9,
+                "ackedBy": r.10,
+                "ackNote": r.11,
                 "anomalyType": if is_over_threshold && is_negative_margin {
                     "VARIANCE_AND_OVERRUN"
                 } else if is_over_threshold {
