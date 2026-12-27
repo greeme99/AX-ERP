@@ -110,6 +110,11 @@ import {
   UdiCompliancePanel,
 } from "@/components/Batch2GapPanels";
 import {
+  NcrSummaryPanel,
+  TransferSummaryPanel,
+  VendorEvalSummaryPanel,
+} from "@/components/Batch3GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -1949,7 +1954,10 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "procurement" && subKey === "eval" && (
-            <ListReport title="공급업체 평가 (MM-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(vendorEvals)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "평가기간", render: (r) => r.evalPeriod }, { key: "s", header: "총점", align: "right", render: (r) => r.totalScore }, { key: "g", header: "등급", render: (r) => r.grade }]} />
+            <div className="space-y-4">
+              <VendorEvalSummaryPanel token={token} companyCode={companyCode} vendors={vendors} onReload={() => void loadTab("procurement")} />
+              <ListReport title="공급업체 평가 (MM-004)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(vendorEvals)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "p", header: "평가기간", render: (r) => r.evalPeriod }, { key: "s", header: "총점", align: "right", render: (r) => r.totalScore }, { key: "g", header: "등급", render: (r) => r.grade }]} />
+            </div>
           )}
           {!selectedObj && tab === "procurement" && subKey === "contracts" && (
             <ListReport
@@ -2656,19 +2664,22 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "quality" && ["iqc", "ipqc", "oqc", "ncr"].includes(subKey) && (
-            <ListReport
-              title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
-              filterText={filterText}
-              onFilterChange={setFilterText}
-              rows={byFilter(
-                subKey === "ncr"
-                  ? inspections.filter((r) => r.verdict === "FAIL" || r.verdict === "HOLD")
-                  : inspections.filter((r) => r.inspectionType === subKey.toUpperCase()),
-              )}
-              rowKey={(r) => r.id}
-              emptyMessage={emptyText}
-              columns={[{ key: "no", header: "검사번호", render: (r) => r.inspectionNo }, { key: "t", header: "유형", render: (r) => r.inspectionType }, { key: "v", header: "판정", render: (r) => r.verdict }, { key: "s", header: "출처", render: (r) => r.source }]}
-            />
+            <div className="space-y-4">
+              {subKey === "ncr" && <NcrSummaryPanel token={token} />}
+              <ListReport
+                title={`${activeSub?.label ?? ""} (${activeSub?.code ?? ""})`}
+                filterText={filterText}
+                onFilterChange={setFilterText}
+                rows={byFilter(
+                  subKey === "ncr"
+                    ? inspections.filter((r) => r.verdict === "FAIL" || r.verdict === "HOLD")
+                    : inspections.filter((r) => r.inspectionType === subKey.toUpperCase()),
+                )}
+                rowKey={(r) => r.id}
+                emptyMessage={emptyText}
+                columns={[{ key: "no", header: "검사번호", render: (r) => r.inspectionNo }, { key: "t", header: "유형", render: (r) => r.inspectionType }, { key: "v", header: "판정", render: (r) => r.verdict }, { key: "s", header: "출처", render: (r) => r.source }]}
+              />
+            </div>
           )}
           {!selectedObj && tab === "logistics" && (
             subKey === "hubstock" ? (
@@ -2680,6 +2691,7 @@ export default function ErpShellPage() {
               <ListReport title="반품·RMA (LE-005 · VA05L)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(salesReturns)} rowKey={(r) => r.id} emptyMessage={emptyText} columns={[{ key: "no", header: "반품번호", render: (r) => r.returnNo }, { key: "rs", header: "사유", render: (r) => r.reason ?? "-" }, { key: "st", header: "상태", render: (r) => r.status }]} />
             ) : subKey === "globaltransfer" ? (
               <div className="space-y-4">
+                <TransferSummaryPanel token={token} companyCode={companyCode} />
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
