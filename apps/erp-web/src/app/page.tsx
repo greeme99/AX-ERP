@@ -174,6 +174,7 @@ import {
   GlAuditReadinessPanel,
   PricingConflictCheckPanel,
 } from "@/components/Batch16GapPanels";
+import { BenchmarkIntegrityGatePanel } from "@/components/Batch17GapPanels";
 import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
@@ -2881,6 +2882,7 @@ export default function ErpShellPage() {
           {!selectedObj && tab === "system" && ["roles", "codes", "audit"].includes(subKey) && (
             subKey === "audit" ? (
               <div className="space-y-3">
+                <BenchmarkIntegrityGatePanel token={token} companyCode={companyCode} />
                 <OpsReadinessPanel token={token} companyCode={companyCode} />
                 <AuditBundleButton token={token} companyCode={companyCode} periodKey={period} />
                 <AccessLogsPanel token={token} companyCode={companyCode} />
