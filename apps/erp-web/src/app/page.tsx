@@ -2227,7 +2227,14 @@ export default function ErpShellPage() {
                 <a href="#fin-kpi-trend" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">6개월 추이</a>
                 <a href="#fin-kpi-compare" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">법인 비교</a>
                 <a href="#fin-cost-anomaly" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">이상 징후</a>
-                <a href="#fin-reopen" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">재오픈</a>
+                <a href="#fin-reopen" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">
+                  재오픈
+                  {(opsAlerts?.pendingReopen ?? 0) > 0 && (
+                    <span className="ml-1 rounded-full bg-amber-500 px-1.5 text-[9px] font-bold text-white">
+                      {opsAlerts?.pendingReopen}
+                    </span>
+                  )}
+                </a>
               </div>
               <KpiSnapshotPanel token={token} companyCode={companyCode} periodKey={period} />
               <KpiTrendPanel token={token} companyCode={companyCode} />

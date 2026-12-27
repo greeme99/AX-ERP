@@ -173,11 +173,13 @@ export function PeriodReopenPanel({
     }
   }
 
+  const filteredRows = statusFilter === "ALL" ? rows : rows.filter((r) => r.status === statusFilter);
+
   return (
     <div id="fin-reopen" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3·13·16)
+          마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3·13·16·18)
         </h3>
         <div className="flex items-center gap-1.5">
           <select
@@ -196,9 +198,9 @@ export function PeriodReopenPanel({
             type="button"
             onClick={() =>
               downloadCsv(
-                `period-reopen-${companyCode}.csv`,
+                `period-reopen-${companyCode}-${statusFilter}.csv`,
                 ["기간", "사유", "상태", "요청자", "요청시각", "결정자", "결정시각"],
-                rows.map((r) => [
+                filteredRows.map((r) => [
                   r.periodKey,
                   r.reason,
                   r.status,
@@ -241,7 +243,7 @@ export function PeriodReopenPanel({
       </div>
       {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="space-y-1.5 text-xs">
-        {(statusFilter === "ALL" ? rows : rows.filter((r) => r.status === statusFilter)).map((r) => (
+        {filteredRows.map((r) => (
           <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 px-3 py-1.5">
             <span>
               <b>{r.periodKey}</b> · {r.reason}
@@ -334,7 +336,14 @@ export function ScrapAlertPanel({
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
-          공정 스크랩 · 수율 임계치 경보 (Ops Wave 3)
+          공정 스크랩 · 수율 임계치 경보 (Ops Wave 3·18)
+          <span
+            className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+              rows.length > 0 ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {rows.length}건
+          </span>
         </h3>
         <div className="flex items-center gap-1.5 text-xs">
           <label className="flex items-center gap-1 text-[11px] text-slate-600">
