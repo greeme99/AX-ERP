@@ -96,16 +96,16 @@ async fn get_benchmark_integrity_gate(
     .await?;
 
     let checks = vec![
-        json!({ "id": "fi_vat", "tcode": "VF03", "label": "활성 세금코드", "value": tax_active, "pass": tax_active >= 1 }),
-        json!({ "id": "pl_multi", "tcode": "OX02", "label": "마스터 법인 수", "value": company_cnt, "pass": company_cnt >= 1 }),
-        json!({ "id": "mm_prpo", "tcode": "ME51N/ME31K", "label": "미전환 PR(DRAFT)", "value": pr_draft_cnt, "pass": true }),
-        json!({ "id": "qm_trace", "tcode": "AUT10", "label": "LOT 연계 UDI", "value": lot_udi_ready, "pass": lot_udi_ready >= 1 }),
-        json!({ "id": "sd_order", "tcode": "VA01/VA21", "label": "출고완료 수주", "value": so_issued_cnt, "pass": so_issued_cnt >= 1 }),
-        json!({ "id": "le_fifo", "tcode": "LE-001", "label": "음수 재고 LOT", "value": neg_lot_cnt, "pass": neg_lot_cnt == 0 }),
-        json!({ "id": "le_transfer", "tcode": "VL10B", "label": "운송중(IN_TRANSIT)", "value": in_transit_cnt, "pass": true }),
-        json!({ "id": "mm_analytics", "tcode": "MCE1", "label": "과입고 PO라인", "value": po_over_recv_cnt, "pass": po_over_recv_cnt == 0 }),
-        json!({ "id": "pp_sop", "tcode": "MD61", "label": "S&OP 예측 건수", "value": sop_cnt, "pass": sop_cnt >= 1 }),
-        json!({ "id": "pp_sub", "tcode": "ME2O", "label": "미정산 외주 오더", "value": sub_unsettled_cnt, "pass": true }),
+        json!({ "id": "fi_vat", "tcode": "VF03", "label": "활성 세금코드", "rule": ">= 1", "value": tax_active, "pass": tax_active >= 1 }),
+        json!({ "id": "pl_multi", "tcode": "OX02", "label": "마스터 법인 수", "rule": ">= 1", "value": company_cnt, "pass": company_cnt >= 1 }),
+        json!({ "id": "mm_prpo", "tcode": "ME51N/ME31K", "label": "미전환 PR(DRAFT)", "rule": "<= 10", "value": pr_draft_cnt, "pass": pr_draft_cnt <= 10 }),
+        json!({ "id": "qm_trace", "tcode": "AUT10", "label": "LOT 연계 UDI", "rule": ">= 1", "value": lot_udi_ready, "pass": lot_udi_ready >= 1 }),
+        json!({ "id": "sd_order", "tcode": "VA01/VA21", "label": "출고완료 수주", "rule": ">= 1", "value": so_issued_cnt, "pass": so_issued_cnt >= 1 }),
+        json!({ "id": "le_fifo", "tcode": "LE-001", "label": "음수 재고 LOT", "rule": "== 0", "value": neg_lot_cnt, "pass": neg_lot_cnt == 0 }),
+        json!({ "id": "le_transfer", "tcode": "VL10B", "label": "운송중(IN_TRANSIT)", "rule": "<= 10", "value": in_transit_cnt, "pass": in_transit_cnt <= 10 }),
+        json!({ "id": "mm_analytics", "tcode": "MCE1", "label": "과입고 PO라인", "rule": "== 0", "value": po_over_recv_cnt, "pass": po_over_recv_cnt == 0 }),
+        json!({ "id": "pp_sop", "tcode": "MD61", "label": "S&OP 예측 건수", "rule": ">= 1", "value": sop_cnt, "pass": sop_cnt >= 1 }),
+        json!({ "id": "pp_sub", "tcode": "ME2O", "label": "미정산 외주 오더", "rule": "<= 10", "value": sub_unsettled_cnt, "pass": sub_unsettled_cnt <= 10 }),
     ];
 
     let passed = checks
