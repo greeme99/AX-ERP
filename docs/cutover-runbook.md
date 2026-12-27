@@ -1,35 +1,33 @@
-# AX-ERP `:4020` Rust 전환 (Cutover) 런북
+# AX-ERP `:4020` / `:5184` Rust 전환 (Cutover) 런북
 
-> 대상: `AX-Platform/platform/apps/erp` (NestJS `:4020`) → `AX-ERP/services` (`ax-erp-api` `:4020`, `ax-erp-worker`)  
-> 전제: 중앙 PostgreSQL `axedp` (`erp` 스키마), Keycloak(`ax-enterprise`, `:8081`), `AX-WMS`(`:4030`)
+> 대상: `ax-erp-api` (`:4020`), `ax-erp-worker` (Outbox/MES mTLS 릴레이), `apps/erp-web` (Next.js 15 `:5184`)
+> 전제: 중앙 PostgreSQL `axedp` (`erp` 스키마, **`0001`–`0033` 마이그레이션 · `81개 테이블`**), Keycloak(`ax-enterprise`, `:8081`), `AX-WMS`(`:4030`)
 
-## 1. 사전 확인 (병렬 기동)
-1. 스키마는 기존 `erp` 스키마(15개 테이블)와 1:1 호환된다. `ax-erp-api`를 **임시 포트(`:4021`)**로 먼저 기동한다.
+## 1. 사전 확인 (Wave A~AZ 완주 기준)
+1. **스키마 및 정본 데이터 확인**:
+   - `erp` 스키마 `81개 테이블` (`0001`–`0033`) 적용 완료 여부 확인
+   - 기본 세금코드 4개국(`KR_VAT_10`, `US_SALES_8`, `JP_CT_10`, `VN_VAT_8`) 시드 확인 (`POST /api/v1/finance/tax-codes/seed-defaults?companyCode=AX`)
+   - 필요 시 `DEMO` 6개월 시드 정리 (`services/migrations/cleanup_demo.sql`)
+2. **보안 설정 확인 (`:4020`)**:
+   - `AUTH_REQUIRED=true`
+   - `KEYCLOAK_ISSUER=http://127.0.0.1:8081/realms/ax-enterprise`
+   - `KEYCLOAK_AUDIENCE=ax-erp-api`
+   - `ax-platform-web`의 `directAccessGrantsEnabled: false` 유지 (자동 E2E는 `ax-erp-cli` 사용)
+3. **자동 검증 게이트 통과**:
    ```bash
-   cd services
-   DATABASE_URL="postgresql://.../axedp" \
-   PORT=4021 \
-   AUTH_REQUIRED=true \
-   KEYCLOAK_ISSUER="http://127.0.0.1:8081/realms/ax-enterprise" \
-   KEYCLOAK_AUDIENCE="ax-erp-api" \
-   INTERNAL_EVENT_SECRET="<shared-secret>" \
-   WMS_SHIPMENT_INSTRUCTION_URL="http://127.0.0.1:4030/api/v1/internal/events/erp-shipment-instruction-issued" \
-   cargo run --release --bin ax-erp-api
-   ```
-2. Smoke 테스트 실행:
-   ```bash
-   ERP_URL=http://127.0.0.1:4021 \
-   WMS_URL=http://127.0.0.1:4030 \
-   KEYCLOAK_ISSUER=http://127.0.0.1:8081/realms/ax-enterprise \
-   TOKEN="<Keycloak JWT>" \
-   ./services/tests/e2e/cutover_smoke.sh
+   cd services && cargo test --workspace            # 27/27 PASS
+   ./services/tests/e2e/phase2_e2e_smoke.sh         # ALL 10/10 CHECKS PASSED
    ```
 
-## 2. `:4020` 트래픽 전환
-1. 기존 NestJS `@ax/erp` (`:4020`) 프로세스 정상 종료
-2. `PORT=4020`으로 `ax-erp-api` 및 `ax-erp-worker` 기동
-3. `ERP_URL=http://127.0.0.1:4020 ./services/tests/e2e/cutover_smoke.sh` 재실행
-4. `AX-WMS` `OutboundOrder` → `Goods Issue` → `erp.billing_dues` → `POST /invoices` 1건 관통 확인
+## 2. `:4020` · `ax-erp-worker` · `:5184` 기동 및 전환
+1. `ax-erp-api` (`:4020`) 및 최신 `ax-erp-worker` 릴리스 바이너리 기동
+   - `ax-erp-worker`에 MES mTLS 실운영 릴레이가 필요한 경우 `MES_SHIPMENT_INSTRUCTION_URL`, `MES_SHIPMENT_RESERVATION_URL`, `MES_SHIPMENT_INSTRUCTION_MTLS_IDENTITY_FILE`, `MES_SHIPMENT_INSTRUCTION_MTLS_CA_FILE` 주입
+2. `apps/erp-web` (`:5184`) 프로덕션 빌드·기동 (`npm run typecheck && npm run build`)
+3. 헬스 및 대사 확인:
+   - `GET http://127.0.0.1:4020/health` → `200`
+   - `GET /api/v1/system/outbox-health` → `dlq` 확인 (필요 시 `POST /api/v1/system/outbox-dlq-retry`)
+   - `GET /api/v1/system/consolidated-audit` → 감사·마감·변경요청·접근로그 지표 확인
+4. `:5184` 검증 완료 후 레거시 `:5183` 프로토타입 종료
 
 ## 3. 즉시 롤백 절차
-- 스키마 호환성이 유지되므로(파괴적 변경 없음), `ax-erp-api`/`ax-erp-worker` 종료 후 기존 NestJS `@ax/erp`를 `:4020`으로 재기동하면 즉시 복구된다.
+- `0001`–`0033` 마이그레이션은 기존 원장과 파괴적 충돌이 없도록 설계되었으므로, `ax-erp-api`/`ax-erp-worker` 종료 후 이전 릴리스 바이너리(또는 레거시 서비스)를 `:4020`으로 재기동하면 즉시 복구된다.
