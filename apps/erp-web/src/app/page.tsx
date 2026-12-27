@@ -697,7 +697,7 @@ export default function ErpShellPage() {
           <button
             type="button"
             aria-label="사용자 가이드"
-            title="사용자 가이드 (E2E 시나리오 · Playbook)"
+            title="사용자 가이드 (E2E 시나리오 · Playbook · 사용설명서)"
             onClick={() => {
               setGuideOpen(true);
               setBellOpen(false);
@@ -943,7 +943,7 @@ export default function ErpShellPage() {
       {/* 3단: 접이식 사이드바(업무코드 트리 + 아이콘 레일) + 본문 */}
       <div className="flex min-h-[calc(100vh-150px)]">
         <aside
-          className={`shrink-0 border-r border-slate-200 bg-white transition-all ${
+          className={`flex shrink-0 flex-col border-r border-slate-200 bg-white transition-all ${
             sidebarOpen ? "w-60" : "w-14"
           }`}
         >
@@ -1092,6 +1092,78 @@ export default function ErpShellPage() {
               </ul>
             </div>
           )}
+          <div className="mt-auto border-t border-slate-200 bg-slate-50/80 p-2">
+            {!sidebarOpen ? (
+              <button
+                type="button"
+                aria-label="Playbook 가이드 열기"
+                title="Playbook · 시나리오 · 사용설명서"
+                onClick={() => {
+                  setGuideTab("playbook");
+                  setGuideOpen(true);
+                  setBellOpen(false);
+                  setSettingsOpen(false);
+                  setContextOpen(false);
+                }}
+                className="flex w-full items-center justify-center rounded-lg bg-indigo-50 p-2 text-indigo-700 transition-colors hover:bg-indigo-100"
+              >
+                <BookOpen className="h-4 w-4" />
+              </button>
+            ) : (
+              <div className="space-y-1">
+                <div className="px-2 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  가이드 · 실행
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuideTab("playbook");
+                    setGuideOpen(true);
+                    setBellOpen(false);
+                    setSettingsOpen(false);
+                    setContextOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg bg-indigo-50 px-2.5 py-1.5 text-left text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Playbook
+                  </span>
+                  <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-indigo-600">
+                    {PLAYBOOKS.length}
+                  </span>
+                </button>
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGuideTab("scenarios");
+                      setGuideOpen(true);
+                      setBellOpen(false);
+                      setSettingsOpen(false);
+                      setContextOpen(false);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+                  >
+                    시나리오 ({E2E_SCENARIOS.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGuideTab("manual");
+                      setGuideOpen(true);
+                      setBellOpen(false);
+                      setSettingsOpen(false);
+                      setContextOpen(false);
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+                  >
+                    사용설명서 ({MANUAL_TOPICS.length})
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </aside>
 
         <main className="min-w-0 flex-1 space-y-4 p-5">
