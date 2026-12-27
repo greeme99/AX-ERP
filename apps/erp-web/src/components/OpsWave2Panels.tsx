@@ -28,6 +28,7 @@ export function IntegrityCheckPanel({
   const [running, setRunning] = useState(false);
   const [selectedRow, setSelectedRow] = useState<any>(null);
   const [note, setNote] = useState("");
+  const [copiedFindings, setCopiedFindings] = useState(false);
   const [onlyUnresolved, setOnlyUnresolved] = useState(false);
   const [escCount, setEscCount] = useState(0);
 
@@ -214,7 +215,20 @@ export function IntegrityCheckPanel({
             <span className="font-bold text-slate-800">
               상세 Findings ({String(selectedRow.checkedAt ?? "").slice(0, 19).replace("T", " ")})
             </span>
-            <button type="button" onClick={() => setSelectedRow(null)} className="text-[11px] text-slate-500 hover:text-slate-800">닫기</button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(JSON.stringify(selectedRow.findings ?? [], null, 2));
+                  setCopiedFindings(true);
+                  window.setTimeout(() => setCopiedFindings(false), 1500);
+                }}
+                className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {copiedFindings ? "복사됨 ✓" : "Findings 복사"}
+              </button>
+              <button type="button" onClick={() => setSelectedRow(null)} className="text-[11px] text-slate-500 hover:text-slate-800">닫기</button>
+            </div>
           </div>
           {Array.isArray(selectedRow.findings) && selectedRow.findings.length > 0 ? (
             <ul className="mb-2 space-y-1">

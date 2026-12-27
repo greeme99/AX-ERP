@@ -278,7 +278,7 @@ export function MissingStdCostPanel({
   const filteredRows = typeFilter === "ALL" ? rows : rows.filter((r) => r.itemType === typeFilter);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div id="mfg-missing-cost" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
           표준원가 미등록 · 0원 품목 검출 ({periodKey} · Ops Wave 5·7·11·13·17)

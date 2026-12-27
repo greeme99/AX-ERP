@@ -2129,6 +2129,11 @@ export default function ErpShellPage() {
               </div>
               <GrossMarginPanel token={token} />
               <YieldScrapPanel token={token} />
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] shadow-sm">
+                <span className="mr-1 font-bold text-slate-600">빠른 이동</span>
+                <a href="#mfg-scrap-alert" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">스크랩 경보</a>
+                <a href="#mfg-missing-cost" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">미등록 원가</a>
+              </div>
               <ScrapAlertPanel token={token} companyCode={companyCode} plantCode={plantCode} />
               <MissingStdCostPanel token={token} companyCode={companyCode} periodKey={period} />
               <EquipmentAllocPanel token={token} />
