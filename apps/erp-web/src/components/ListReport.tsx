@@ -114,6 +114,25 @@ export function ListReport<T>({
           >
             프리셋
           </button>
+          <button
+            type="button"
+            title="필터 · 컬럼 · 행번호 초기화"
+            onClick={() => {
+              onFilterChange("");
+              setHiddenKeys([]);
+              setShowRowNum(false);
+              setSelectedKeys(new Set());
+              try {
+                localStorage.removeItem(storageKey);
+                localStorage.removeItem(`ax_erp_preset_${title}`);
+              } catch {
+                // ignore
+              }
+            }}
+            className="no-print rounded-lg border border-slate-300 px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+          >
+            초기화
+          </button>
           <div className="relative no-print">
             <button
               type="button"
