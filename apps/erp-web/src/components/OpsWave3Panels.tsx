@@ -170,7 +170,7 @@ export function PeriodReopenPanel({
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div id="fin-reopen" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
           마감 기간 재오픈 요청 · 승인 통제 (Ops Wave 3·13)

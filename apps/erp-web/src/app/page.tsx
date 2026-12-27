@@ -2221,6 +2221,14 @@ export default function ErpShellPage() {
                   </button>
                 </div>
               </div>
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] shadow-sm">
+                <span className="mr-1 font-bold text-slate-600">빠른 이동</span>
+                <a href="#fin-kpi-snap" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">스냅샷</a>
+                <a href="#fin-kpi-trend" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">6개월 추이</a>
+                <a href="#fin-kpi-compare" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">법인 비교</a>
+                <a href="#fin-cost-anomaly" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">이상 징후</a>
+                <a href="#fin-reopen" className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 hover:bg-blue-50 hover:text-tabactive">재오픈</a>
+              </div>
               <KpiSnapshotPanel token={token} companyCode={companyCode} periodKey={period} />
               <KpiTrendPanel token={token} companyCode={companyCode} />
               <KpiComparePanel token={token} periodKey={period} />

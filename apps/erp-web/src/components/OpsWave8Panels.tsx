@@ -35,7 +35,7 @@ export function KpiComparePanel({
   }, [load]);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div id="fin-kpi-compare" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-xs font-bold text-slate-900">
           법인 간 월별 KPI 스냅샷 비교 ({periodKey} · Ops Wave 8)

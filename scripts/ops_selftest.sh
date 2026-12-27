@@ -27,4 +27,10 @@ for s in "${SCRIPTS[@]}"; do
   bash -n "${p}"
   echo "OK   ${s}"
 done
+REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+if [[ ! -f "${REPO_DIR}/deploy/ops.cron.example" ]]; then
+  echo "FAIL: missing deploy/ops.cron.example" >&2
+  exit 1
+fi
+echo "OK   deploy/ops.cron.example"
 echo "OPS SELFTEST: OK"

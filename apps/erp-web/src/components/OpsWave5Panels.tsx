@@ -14,6 +14,7 @@ export function AuditLogSearchPanel({
 }) {
   const [tableName, setTableName] = useState("");
   const [action, setAction] = useState("");
+  const [actorSub, setActorSub] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [rows, setRows] = useState<any[]>([]);
@@ -42,6 +43,7 @@ export function AuditLogSearchPanel({
       const qs = new URLSearchParams({ companyCode, limit: "50" });
       if (tableName.trim()) qs.set("tableName", tableName.trim());
       if (action.trim()) qs.set("action", action.trim());
+      if (actorSub.trim()) qs.set("actorSub", actorSub.trim());
       if (from) qs.set("from", from);
       if (to) qs.set("to", to);
       const res = await erpFetch<any[]>(`/api/v1/system/audit-logs/search?${qs}`, {}, token);
@@ -49,7 +51,7 @@ export function AuditLogSearchPanel({
     } catch {
       // silent
     }
-  }, [token, companyCode, tableName, action, from, to]);
+  }, [token, companyCode, tableName, action, actorSub, from, to]);
 
   useEffect(() => {
     void search();
@@ -89,6 +91,13 @@ export function AuditLogSearchPanel({
           onChange={(e) => setAction(e.target.value)}
           placeholder="액션명..."
           className="w-32 rounded border border-slate-300 px-2 py-1 text-xs"
+        />
+        <input
+          type="text"
+          value={actorSub}
+          onChange={(e) => setActorSub(e.target.value)}
+          placeholder="실행자..."
+          className="w-28 rounded border border-slate-300 px-2 py-1 text-xs"
         />
         <input
           type="date"

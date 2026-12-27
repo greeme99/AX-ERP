@@ -37,7 +37,7 @@ export function KpiTrendPanel({
   const maxVal = Math.max(Number(data?.maxValue ?? 0), 1);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div id="fin-kpi-trend" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-xs font-bold text-slate-900">
           최근 6개월 재무 · 원가 KPI 추이 (Ops Wave 4)

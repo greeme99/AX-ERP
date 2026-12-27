@@ -410,7 +410,7 @@ export function CostAnomalyPanel({
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div id="fin-cost-anomaly" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-bold text-slate-900">
           원가 · 수익성 이상 징후 탐지 (Ops Wave 2·6)

@@ -3,6 +3,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { erpFetch } from "../lib/api";
+import { downloadCsv } from "../lib/csv";
 
 const fmt = (v: unknown) => Number(v ?? 0).toLocaleString("ko-KR");
 
@@ -205,12 +206,34 @@ export function KpiSnapshotPanel({ token, companyCode, periodKey }: { token: str
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-xs font-bold text-slate-900">월별 재무/원가 KPI 스냅샷 · 전월 대비 증감 (Ops Wave 1)</h3>
-        <button type="button" disabled={!token} onClick={() => void capture()} className="rounded bg-tabactive px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-50">
-          {periodKey} 스냅샷 저장
-        </button>
+    <div id="fin-kpi-snap" className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-xs font-bold text-slate-900">월별 재무/원가 KPI 스냅샷 · 전월 대비 증감 (Ops Wave 1·14)</h3>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsv(
+                `kpi-snapshots-${companyCode}.csv`,
+                ["기간", "미결AR", "AR증감", "미결AP", "재고수량", "DLQ"],
+                rows.map((r) => [
+                  r.periodKey,
+                  r.openArAmount,
+                  r.arMomDelta,
+                  r.openApAmount,
+                  r.inventoryQty,
+                  r.outboxDlqCount,
+                ]),
+              )
+            }
+            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+          >
+            CSV
+          </button>
+          <button type="button" disabled={!token} onClick={() => void capture()} className="rounded bg-tabactive px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-50">
+            {periodKey} 스냅샷 저장
+          </button>
+        </div>
       </div>
       {msg && <div className="mb-2 text-[11px] font-semibold text-blue-700">{msg}</div>}
       <div className="overflow-x-auto rounded border border-slate-200">
