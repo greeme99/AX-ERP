@@ -115,6 +115,7 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 - **Ops Wave 40 — 마일스톤 마감**: `ops_daily_all.sh` `pending_reopen_count` 기록, `ScrapAlertPanel` 임계치 범위 툴팁, `OutboxDlqConsolePanel` 일괄 재발행/폐기 툴팁, `Ops Wave 1~40` 문서 총정리
 - **Ops Wave 41 — 운영 요약 CLI**: [ops_summary.sh](scripts/ops_summary.sh) 최신 일일 점검 리포트 1줄 요약 CLI 추가 및 `ops_selftest.sh` 등록
 - **Ops Wave 42 — 운영 요약 추이 확장**: `ops_summary.sh [COUNT]` 최근 N개 리포트 연속 출력 지원
+- **Ops Wave 43 — 웹훅 사전 테스트 CLI**: [ops_notify_test.sh](scripts/ops_notify_test.sh) (`--dry-run` 지원) 추가 및 `ops_selftest.sh` 등록
 
 ### 운영 스크립트 (7종)
 
