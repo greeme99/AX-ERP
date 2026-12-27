@@ -165,6 +165,11 @@ import {
   RmaShipmentSummaryPanel,
 } from "@/components/Batch14GapPanels";
 import {
+  ClosingRulesSummaryPanel,
+  CodificationInboxSummaryPanel,
+  ProductionResultsSummaryPanel,
+} from "@/components/Batch15GapPanels";
+import {
   KpiSnapshotPanel,
   OutboxDlqConsolePanel,
 } from "@/components/OpsWave1Panels";
@@ -2259,6 +2264,7 @@ export default function ErpShellPage() {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="text-xs text-slate-500">기말 재공품(WIP) 평가 건수</div><div className="mt-1 text-xl font-bold tabular-nums">{wipRows.length}건</div></div>
               </div>
               <GrossMarginPanel token={token} />
+              <ProductionResultsSummaryPanel token={token} />
               <YieldScrapPanel token={token} />
               <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] shadow-sm">
                 <span className="mr-1 font-bold text-slate-600">빠른 이동</span>
@@ -2339,6 +2345,7 @@ export default function ErpShellPage() {
           )}
           {!selectedObj && tab === "finance" && subKey === "closing" && (
             <div className="space-y-4">
+              <ClosingRulesSummaryPanel token={token} companyCode={companyCode} />
               <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="text-xs text-slate-500">결산 대상 회계기간</div>
@@ -2490,7 +2497,10 @@ export default function ErpShellPage() {
             </div>
           )}
           {!selectedObj && tab === "system" && subKey === "inbox" && (
-            <ListReport title="Inbox 소비 이력 (SY-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inbox?.items ?? [])} rowKey={(r) => r.eventId} emptyMessage={emptyText} columns={[{ key: "id", header: "Event ID", render: (r) => r.eventId }, { key: "t", header: "유형", render: (r) => r.type }, { key: "at", header: "처리시각", render: (r) => r.processedAt }]} />
+            <div className="space-y-4">
+              <CodificationInboxSummaryPanel token={token} />
+              <ListReport title="Inbox 소비 이력 (SY-003)" filterText={filterText} onFilterChange={setFilterText} rows={byFilter(inbox?.items ?? [])} rowKey={(r) => r.eventId} emptyMessage={emptyText} columns={[{ key: "id", header: "Event ID", render: (r) => r.eventId }, { key: "t", header: "유형", render: (r) => r.type }, { key: "at", header: "처리시각", render: (r) => r.processedAt }]} />
+            </div>
           )}
           {!selectedObj && tab === "system" && subKey === "mdm" && (
             <div className="space-y-4">
