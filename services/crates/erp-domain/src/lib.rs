@@ -252,9 +252,11 @@ pub struct SalesOrderPayload {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShipmentInstructionEventLine {
+    #[serde(rename = "lineId")]
     pub source_line_id: Uuid,
     pub sales_order_line_id: Uuid,
     pub item_id: Uuid,
+    #[serde(rename = "quantity")]
     pub instructed_qty: String,
     pub uom: String,
     pub lot_policy: String,
@@ -265,6 +267,7 @@ pub struct ShipmentInstructionEventLine {
 pub struct ShipmentInstructionPayload {
     pub shipment_instruction_id: Uuid,
     pub shipment_instruction_no: String,
+    #[serde(rename = "version")]
     pub source_version: i32,
     pub company_code: String,
     pub warehouse_code: String,

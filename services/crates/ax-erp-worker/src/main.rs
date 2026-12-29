@@ -70,18 +70,7 @@ fn shipment_instruction_envelope(row: &OutboxRow) -> serde_json::Value {
     } else {
         row.source.as_str()
     };
-    let mut data = row.payload.clone();
-    if let Some(lines) = data.get_mut("lines").and_then(Value::as_array_mut) {
-        for line in lines {
-            if let Some(obj) = line.as_object_mut() {
-                if !obj.contains_key("lineId") {
-                    if let Some(source_line_id) = obj.get("sourceLineId").cloned() {
-                        obj.insert("lineId".to_string(), source_line_id);
-                    }
-                }
-            }
-        }
-    }
+    let data = row.payload.clone();
     json!({
         "specversion": "1.0",
         "id": row.id,
