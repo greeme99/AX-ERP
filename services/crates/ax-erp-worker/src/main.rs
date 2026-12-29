@@ -5,6 +5,28 @@ use erp_core::{event_types, init_db_pool, AppConfig};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+fn parse_event_relay_map() -> HashMap<String, Vec<String>> {
+    let raw = match std::env::var("EVENT_RELAY_MAP") {
+        Ok(v) if !v.trim().is_empty() => v,
+        _ => return HashMap::new(),
+    };
+    let parsed: HashMap<String, serde_json::Value> = match serde_json::from_str(&raw) {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::warn!(error = %e, "EVENT_RELAY_MAP JSON parse failed; ignoring");
+            return HashMap::new();
+        }
+    };
+    parsed.into_iter().map(|(k, v)| {
+        let urls = match v {
+            Value::String(s) => vec![s],
+            Value::Array(arr) => arr.into_iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+            _ => vec![],
+        };
+        (k, urls)
+    }).collect()
+}
+
 struct MesShipmentRelay {
     url: String,
     client: reqwest::Client,
@@ -94,28 +116,38 @@ struct OutboxRow {
     attempts: i32,
 }
 
-fn resolve_targets<'a>(cfg: &'a AppConfig, event_type: &str) -> Vec<&'a str> {
+fn resolve_targets_owned(cfg: &AppConfig, relay_map: &HashMap<String, Vec<String>>, event_type: &str) -> Vec<String> {
     let mut targets = Vec::new();
-    match event_type {
-        event_types::SHIPMENT_INSTRUCTION_ISSUED => {
-            if let Some(url) = cfg.wms_goods_issue_relay_url.as_deref() {
-                targets.push(url);
+
+    // EVENT_RELAY_MAP takes precedence when set
+    if let Some(urls) = relay_map.get(event_type) {
+        targets.extend(urls.iter().cloned());
+    } else {
+        // Fallback: individual URL env vars (legacy config)
+        match event_type {
+            event_types::SHIPMENT_INSTRUCTION_ISSUED => {
+                if let Some(url) = cfg.wms_goods_issue_relay_url.as_deref() {
+                    targets.push(url.to_string());
+                }
             }
-        }
-        event_types::INVOICE_ISSUED => {
-            if let Some(url) = cfg.eis_invoice_issued_url.as_deref() {
-                targets.push(url);
+            event_types::INVOICE_ISSUED => {
+                if let Some(url) = cfg.eis_invoice_issued_url.as_deref() {
+                    targets.push(url.to_string());
+                }
             }
-        }
-        "erp.customer.updated" => {
-            if let Some(url) = cfg.crm_customer_updated_url.as_deref() {
-                targets.push(url);
+            event_types::CUSTOMER_UPDATED => {
+                if let Some(url) = cfg.crm_customer_updated_url.as_deref() {
+                    targets.push(url.to_string());
+                }
             }
+            _ => {}
         }
-        _ => {}
     }
+
     if let Some(archive_url) = cfg.event_archive_url.as_deref() {
-        targets.push(archive_url);
+        if !targets.iter().any(|u| u == archive_url) {
+            targets.push(archive_url.to_string());
+        }
     }
     targets
 }
@@ -162,6 +194,7 @@ async fn persist_mes_shipment_links(pool: &sqlx::PgPool, row: &OutboxRow, ack: V
             .ok_or("ERP quantity absent")?;
         let line_uuid = Uuid::parse_str(line_id).map_err(|e| e.to_string())?;
         let item_uuid = Uuid::parse_str(item_id).map_err(|e| e.to_string())?;
+        #[allow(clippy::type_complexity)]
         let existing: Option<(String, Uuid, Uuid, Uuid, String, String, String, rust_decimal::Decimal)> = sqlx::query_as(
             "SELECT mes_shipment_id, shipment_instruction_id, erp_customer_id, item_id, company_code, warehouse_code, uom, instructed_qty FROM erp.mes_shipment_line_links WHERE shipment_instruction_line_id=$1 FOR UPDATE"
         ).bind(line_uuid).fetch_optional(&mut *tx).await.map_err(|e| e.to_string())?;
@@ -211,6 +244,9 @@ async fn main() {
         mes_shipment_relays_from_env().expect("invalid MES mTLS relay configuration");
     let interval = Duration::from_millis(cfg.outbox_poll_ms);
 
+    let relay_map = parse_event_relay_map();
+    let relay_map_active = !relay_map.is_empty();
+
     tracing::info!(
         poll_ms = cfg.outbox_poll_ms,
         max_attempts = cfg.outbox_max_attempts,
@@ -218,6 +254,8 @@ async fn main() {
         event_archive = ?cfg.event_archive_url,
         eis_relay = ?cfg.eis_invoice_issued_url,
         crm_relay = ?cfg.crm_customer_updated_url,
+        relay_map_active,
+        relay_map_routes = relay_map.len(),
         mes_shipment_instruction_mtls_enabled = mes_instruction_relay.is_some(),
         mes_shipment_reservation_mtls_enabled = mes_reservation_relay.is_some(),
         "ax-erp-worker started"
@@ -289,7 +327,7 @@ async fn main() {
         }
 
         for row in rows {
-            let targets = resolve_targets(&cfg, &row.event_type);
+            let targets = resolve_targets_owned(&cfg, &relay_map, &row.event_type);
 
             if targets.is_empty() {
                 let _ = sqlx::query(
@@ -312,8 +350,8 @@ async fn main() {
             });
 
             let mut all_ok = true;
-            for url in targets {
-                let mut req = client.post(url).json(&envelope);
+            for url in &targets {
+                let mut req = client.post(url.as_str()).json(&envelope);
                 if let Some(secret) = &cfg.internal_event_secret {
                     req = req.header("x-internal-event-secret", secret);
                 }
@@ -441,9 +479,8 @@ async fn main() {
 mod tests {
     use super::*;
 
-    #[test]
-    fn resolves_domain_and_archive_targets() {
-        let cfg = AppConfig {
+    fn test_cfg() -> AppConfig {
+        AppConfig {
             database_url: String::new(),
             port: 4020,
             internal_event_secret: None,
@@ -460,23 +497,49 @@ mod tests {
             copilot_mode: "rule-based-v1".to_string(),
             gemini_api_key: None,
             gemini_model: "gemini-2.5-flash".to_string(),
-        };
+        }
+    }
+
+    #[test]
+    fn resolves_domain_and_archive_targets_legacy() {
+        let cfg = test_cfg();
+        let empty_map = HashMap::new();
 
         assert_eq!(
-            resolve_targets(&cfg, event_types::SHIPMENT_INSTRUCTION_ISSUED),
+            resolve_targets_owned(&cfg, &empty_map, event_types::SHIPMENT_INSTRUCTION_ISSUED),
             vec!["http://wms/si", "http://archive/events"]
         );
         assert_eq!(
-            resolve_targets(&cfg, event_types::INVOICE_ISSUED),
+            resolve_targets_owned(&cfg, &empty_map, event_types::INVOICE_ISSUED),
             vec!["http://eis/invoice", "http://archive/events"]
         );
         assert_eq!(
-            resolve_targets(&cfg, "erp.customer.updated"),
+            resolve_targets_owned(&cfg, &empty_map, event_types::CUSTOMER_UPDATED),
             vec!["http://crm/customer", "http://archive/events"]
         );
         assert_eq!(
-            resolve_targets(&cfg, event_types::PRODUCTION_ORDER_COMPLETED),
+            resolve_targets_owned(&cfg, &empty_map, event_types::PRODUCTION_ORDER_COMPLETED),
             vec!["http://archive/events"]
+        );
+    }
+
+    #[test]
+    fn relay_map_overrides_individual_urls() {
+        let cfg = test_cfg();
+        let mut relay_map = HashMap::new();
+        relay_map.insert(
+            event_types::SHIPMENT_INSTRUCTION_ISSUED.to_string(),
+            vec!["http://wms/custom".to_string(), "http://crm/events".to_string()],
+        );
+
+        assert_eq!(
+            resolve_targets_owned(&cfg, &relay_map, event_types::SHIPMENT_INSTRUCTION_ISSUED),
+            vec!["http://wms/custom", "http://crm/events", "http://archive/events"]
+        );
+        // Non-mapped events still use individual URLs
+        assert_eq!(
+            resolve_targets_owned(&cfg, &relay_map, event_types::INVOICE_ISSUED),
+            vec!["http://eis/invoice", "http://archive/events"]
         );
     }
 }

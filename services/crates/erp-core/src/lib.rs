@@ -14,21 +14,23 @@ use uuid::Uuid;
 pub const ERP_EVENT_SOURCE: &str = "urn:ax:erp";
 
 pub mod event_types {
-    pub const SALES_ORDER_CONFIRMED: &str = "erp.sales-order.confirmed";
-    pub const SALES_ORDER_CANCELLED: &str = "erp.sales-order.cancelled";
+    pub const SALES_ORDER_CONFIRMED: &str = "com.ax.erp.sales-order.confirmed.v1";
+    pub const SALES_ORDER_CANCELLED: &str = "com.ax.erp.sales-order.cancelled.v1";
     pub const SHIPMENT_INSTRUCTION_ISSUED: &str = "com.ax.erp.shipment-instruction.issued.v1";
     pub const SHIPMENT_INSTRUCTION_ISSUED_LEGACY: &str = "erp.shipment-instruction.issued";
     pub const SHIPMENT_LOT_RESERVATION_CREATED: &str = "com.ax.erp.shipment-lot-reservation.created.v1";
-    pub const INVOICE_ISSUED: &str = "erp.invoice.issued";
-    pub const PURCHASE_ORDER_APPROVED: &str = "erp.purchase-order.approved";
-    pub const GOODS_RECEIPT_POSTED: &str = "erp.goods-receipt.posted";
-    pub const PRODUCTION_ORDER_RELEASED: &str = "erp.production-order.released";
-    pub const PRODUCTION_ORDER_COMPLETED: &str = "erp.production-order.completed";
-    pub const MES_COMPLETION_RECEIVED: &str = "erp.mes-completion.received";
-    pub const QUALITY_INSPECTION_RECORDED: &str = "erp.quality-inspection.recorded";
-    pub const JOURNAL_ENTRY_POSTED: &str = "erp.journal-entry.posted";
-    pub const AR_COLLECTED: &str = "erp.ar.collected";
-    pub const AP_PAID: &str = "erp.ap.paid";
+    pub const INVOICE_ISSUED: &str = "com.ax.erp.invoice.issued.v1";
+    pub const PURCHASE_ORDER_APPROVED: &str = "com.ax.erp.purchase-order.approved.v1";
+    pub const GOODS_RECEIPT_POSTED: &str = "com.ax.erp.goods-receipt.posted.v1";
+    pub const PRODUCTION_ORDER_RELEASED: &str = "com.ax.erp.production-order.released.v1";
+    pub const PRODUCTION_ORDER_COMPLETED: &str = "com.ax.erp.production-order.completed.v1";
+    pub const MES_COMPLETION_RECEIVED: &str = "com.ax.erp.mes-completion.received.v1";
+    pub const QUALITY_INSPECTION_RECORDED: &str = "com.ax.erp.quality-inspection.recorded.v1";
+    pub const JOURNAL_ENTRY_POSTED: &str = "com.ax.erp.journal-entry.posted.v1";
+    pub const AR_COLLECTED: &str = "com.ax.erp.ar.collected.v1";
+    pub const AP_PAID: &str = "com.ax.erp.ap.paid.v1";
+    pub const CUSTOMER_UPDATED: &str = "com.ax.erp.customer.updated.v1";
+    pub const CRM_HANDOFF_COMPLETED: &str = "com.ax.erp.crm-handoff.completed.v1";
 }
 
 #[derive(Debug, Clone)]

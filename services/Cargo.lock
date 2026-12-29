@@ -93,6 +93,7 @@ dependencies = [
  "erp-core",
  "reqwest",
  "rust_decimal",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",
