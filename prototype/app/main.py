@@ -651,7 +651,26 @@ def login_with_sso(authorization: str = Header(None), user_agent: str = Header(N
     if not email:
         raise HTTPException(401, "SSO 계정 이메일이 없습니다")
     conn = get_conn()
-    user = one(run(conn, "SELECT * FROM app_user WHERE email=?", (email,)))
+    user = one(run(conn, "SELECT * FROM app_user WHERE LOWER(email)=LOWER(?)", (email,)))
+    if user is None:
+        # STD-AUTH-02: 상위 플랫폼 관리자 역할을 가진 verified Keycloak 계정은 최초 로그인 시 프로젝션 생성한다.
+        kc_roles = set(claims.get("portal_roles") or [])
+        realm_access = claims.get("realm_access")
+        if isinstance(realm_access, dict):
+            kc_roles.update(realm_access.get("roles") or [])
+        email_verified = claims.get("email_verified", True)
+        if email_verified is not False and kc_roles.intersection({"portal-admin", "portal-master", "platform:admin"}):
+            display_name = claims.get("name") or claims.get("preferred_username") or email.split("@", 1)[0]
+            user_id = insert_returning(
+                conn,
+                "INSERT INTO app_user (name, email, password_hash, is_active) VALUES (?,?,?,1)",
+                (display_name, email.lower(), hash_password(os.urandom(16).hex())),
+                "user_id",
+            )
+            admin_role = one(run(conn, "SELECT role_id FROM role WHERE name=?", ("관리자",)))
+            if admin_role:
+                run(conn, "INSERT INTO user_role (user_id, role_id) VALUES (?, ?)", (user_id, admin_role["role_id"]))
+            user = one(run(conn, "SELECT * FROM app_user WHERE user_id=?", (user_id,)))
     # is_active는 0010 마이그레이션으로 추가된다. stamp head로 넘어온 구 DB를 대비해 기본값을 둔다.
     if user is None or not user.get("is_active", 1):
         conn.close()

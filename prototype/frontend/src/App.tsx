@@ -16,6 +16,14 @@ import AiAgentPage from '@/pages/AiAgentPage'
 import ReferenceDataPage from '@/pages/ReferenceDataPage'
 import ProtectedRoute from '@/components/ProtectedRoute'
 
+function RootRedirect() {
+  const search = window.location.search
+  if (search.includes('code=') || search.includes('error=')) {
+    return <Navigate to={`/login${search}`} replace />
+  }
+  return <Navigate to="/dashboard" replace />
+}
+
 export default function App() {
   return (
     <Routes>
@@ -36,7 +44,7 @@ export default function App() {
         <Route path="/ai-agent" element={<AiAgentPage />} />
         <Route path="/reference" element={<ReferenceDataPage />} />
       </Route>
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="/" element={<RootRedirect />} />
     </Routes>
   )
 }

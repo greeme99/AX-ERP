@@ -52,6 +52,8 @@ def _seed_common_mdm(conn):
         ("김영업", "sales@standard-erp.local", "영업담당"),
         ("박구매", "purchase@standard-erp.local", "구매담당"),
         ("이생산", "production@standard-erp.local", "생산담당"),
+        ("AX 개발관리자", "dev.admin@ax.local", "관리자"),
+        ("AX 현장작업자", "dev.operator@ax.local", "생산담당"),
     ]
     DEMO_PASSWORD = "demo1234"
     for name, email, role_name in demo_users:

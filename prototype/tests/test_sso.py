@@ -74,3 +74,41 @@ def test_sso_requires_email_claim(client, monkeypatch, claims):
     monkeypatch.setattr(main, "verify_access_token", _accept(claims))
     response = client.post("/api/auth/sso", headers={"Authorization": "Bearer keycloak-access-token"})
     assert response.status_code == 401
+
+
+def test_sso_matches_email_case_insensitively(client, monkeypatch):
+    monkeypatch.setattr(
+        main, "verify_access_token",
+        _accept({"email": "ADMIN@STANDARD-ERP.LOCAL", "azp": "ax-erp-web", "scope": "openid ax-claims"}),
+    )
+    response = client.post("/api/auth/sso", headers={"Authorization": "Bearer keycloak-access-token"})
+    assert response.status_code == 200
+    assert response.json()["user"]["email"] == "admin@standard-erp.local"
+
+
+def test_sso_allows_seeded_dev_admin(client, monkeypatch):
+    monkeypatch.setattr(
+        main, "verify_access_token",
+        _accept({"email": "dev.admin@ax.local", "azp": "ax-erp-web", "scope": "openid ax-claims"}),
+    )
+    response = client.post("/api/auth/sso", headers={"Authorization": "Bearer keycloak-access-token"})
+    assert response.status_code == 200
+    assert "관리자" in response.json()["user"]["roles"]
+
+
+def test_sso_auto_provisions_portal_admin(client, monkeypatch):
+    monkeypatch.setattr(
+        main, "verify_access_token",
+        _accept({
+            "email": "sso.master@ax.local",
+            "name": "SSO Master",
+            "email_verified": True,
+            "portal_roles": ["portal-admin"],
+            "azp": "ax-erp-web",
+            "scope": "openid ax-claims",
+        }),
+    )
+    response = client.post("/api/auth/sso", headers={"Authorization": "Bearer keycloak-access-token"})
+    assert response.status_code == 200
+    assert response.json()["user"]["email"] == "sso.master@ax.local"
+    assert "관리자" in response.json()["user"]["roles"]

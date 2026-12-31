@@ -26,12 +26,9 @@ const attemptKey = 'ax.erp.oidc.attempted'
 const interactiveKey = 'ax.erp.oidc.interactive'
 const CALLBACK_PARAMS = ['code', 'state', 'session_state', 'iss', 'error', 'error_description']
 
-/** redirect_uri는 fragment를 포함할 수 없다 (RFC 6749 §3.1.2). hash를 반드시 제거한다. */
+/** redirect_uri는 authorize/token 요청 간 100% 일치해야 하므로 고정 콜백 경로를 사용한다. */
 function callbackUrl() {
-  const url = new URL(window.location.href)
-  for (const key of CALLBACK_PARAMS) url.searchParams.delete(key)
-  url.hash = ''
-  return url.toString()
+  return `${window.location.origin}/login`
 }
 
 function clearCallbackParameters() {
@@ -126,7 +123,11 @@ export async function consumeSsoCallback() {
   })
   const response = await fetch(`${issuer}/protocol/openid-connect/token`, { method: 'POST', body })
   sessionStorage.removeItem(pendingKey)
-  if (!response.ok) throw new OidcError('SSO 토큰을 발급하지 못했습니다')
+  if (!response.ok) {
+    const errPayload = await response.json().catch(() => ({})) as { error?: string; error_description?: string }
+    const detail = errPayload.error_description || errPayload.error
+    throw new OidcError(detail ? `SSO 토큰을 발급하지 못했습니다 (${detail})` : 'SSO 토큰을 발급하지 못했습니다')
+  }
   const token = await response.json() as { access_token?: string }
   if (!token.access_token) throw new OidcError('SSO access token이 없습니다')
   clearCallbackParameters()
