@@ -2,7 +2,7 @@
 import { getStoredToken, refreshAccessToken, setStoredToken } from "./sso";
 
 export const API_BASE =
-  process.env.NEXT_PUBLIC_ERP_API_URL ?? "http://127.0.0.1:4020";
+  process.env.NEXT_PUBLIC_ERP_API_URL ?? "http://localhost:4020";
 
 export async function erpFetch<T>(
   path: string,

@@ -134,11 +134,17 @@ AX-ERP는 전자제조기업용 전사적 자원관리(ERP)의 **정식 Rust 코
 
 ### 2. Next.js 15 통합 UI (`apps/erp-web`, `:5184`)
 - **9대 영역 전체 메뉴**: 대시보드 · 영업·수주 · 생산·계획 · 구매·자재 · 품질·규제 · 물류·유통 · 재무·원가 · 인사·총무(`hrp.employees`/`departments` 연동) · 시스템
-- **공통 기능**: 법인/사업장/회계기간 Context 전환 자동 재조회, `T-Code` 검색(`Ctrl+K`) 및 보이기/숨기기 토글, `최근 접속 메뉴`, `☆ MY` 즐겨찾기, `사용자 가이드`(`E2E 시나리오` · `Playbook` 탭), `SY-004` CSV 데이터 이관 도구, `QM-011` 역추적 조회
+- **공통 기능**: 법인/사업장/회계기간 Context 전환 자동 재조회, `T-Code` 검색(`Ctrl+K`) 및 보이기/숨기기 토글, `최근 접속 메뉴`, `☆ MY` 즐겨찾기, `사용자 가이드`(`E2E 시나리오` · `Playbook` · `사용설명서` 탭), `SY-004` CSV 데이터 이관 도구, `QM-011` 역추적 조회
 
 ### 3. MDM · 유관 시스템 데이터 동기화
 - `erp.item_references`(42), `erp.warehouse_references`(4), `erp.customers`(6), `erp.vendors`(6), `erp.bom_items`(19)
 - `erp.eco_requests`(10, PLM), `erp.production_orders`(14, DEMO+MES), `erp.production_results`(33, MES), `erp.quality_inspections`(10, DEMO/QMS+MES), `erp.inspection_standards`(5, QMS), `erp.capa_actions`(10, QMS), `erp.sales_quotes`(5, CRM), `erp.sales_returns`(5, CRM)
+
+## 사용자 가이드
+
+상단 `사용자 가이드` 버튼에서 **E2E 시나리오 · Playbook · 사용설명서** 3탭을 본다(`STD-UI-10`). 플레이북 체크 진도는 로그인 계정에 저장한다(`GET/PATCH /api/v1/me/playbook-progress`).
+
+- 진도 저장 API와 마이그레이션(`0045_playbook_progress.sql`)은 `AX-Platform` 저장소의 `services/ax-erp`에 있다.
 
 ## 빠른 시작 및 검증
 
