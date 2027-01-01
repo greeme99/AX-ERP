@@ -1,8 +1,8 @@
 // Keycloak OIDC Authorization Code + PKCE (S256) 유틸리티
 const KC_ISSUER =
   process.env.NEXT_PUBLIC_KEYCLOAK_ISSUER ??
-  "http://127.0.0.1:8081/realms/ax-enterprise";
-const KC_CLIENT_ID = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? "ax-platform-web";
+  "http://localhost:8081/realms/ax-enterprise";
+const KC_CLIENT_ID = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? "ax-erp-web";
 const TOKEN_KEY = "ax_erp_jwt";
 const REFRESH_KEY = "ax_erp_refresh_token";
 const VERIFIER_KEY = "ax_erp_pkce_verifier";
