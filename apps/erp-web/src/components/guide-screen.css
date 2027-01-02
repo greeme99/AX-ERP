@@ -12,7 +12,6 @@ html.ax-dark .g-page { --g-card: #1a1d27; --g-soft: #22263a; --g-line: #2e3352; 
 .g-page .g-tabs > a:hover:not([aria-current="page"]) { background: #233770; }
 .g-page .g-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); align-items: start; }
 .g-page .g-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; overflow-x: hidden; box-sizing: border-box; padding: 14px 10px; background: var(--g-card); border-right: 1px solid var(--g-line); font-size: 0.95rem; line-height: 1.65; word-break: keep-all; }
-.g-page .g-back { display: inline-block; margin: 0 8px 12px; color: var(--g-sub); text-decoration: none; font-size: 0.86rem; }
 .g-page .g-side h2 { margin: 0 8px 8px; font-size: 0.92rem; font-weight: 700; }
 .g-page .g-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: 9px 10px; border-radius: 8px; cursor: pointer; font: inherit; }
 .g-page .g-item:hover { background: var(--g-soft); }

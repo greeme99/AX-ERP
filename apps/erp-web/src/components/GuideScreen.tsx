@@ -123,7 +123,6 @@ export function GuideScreen({ brand, badge, mainName, home = "/", scenarios, boo
 
       <div className="g-layout">
         <aside className="g-side">
-          <a className="g-back" href={home} onClick={goMain}>← 메인 화면</a>
           {tab === "e2e" && (<><h2>E2E 시나리오</h2>{scenarios.map((s) => sideItem(s.id, `${s.id} ${s.title}`, s.id, `${s.division} · ${s.status}`))}</>)}
           {tab === "manual" && (<><h2>사용설명서 목차</h2>{manual.map((t) => sideItem(t.id, t.title, t.id))}</>)}
           {tab === "playbook" && (<><h2>플레이북</h2>{books.map((b) => (
