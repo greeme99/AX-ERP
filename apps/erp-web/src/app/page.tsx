@@ -250,6 +250,9 @@ export default function ErpShellPage() {
   const [alerts, setAlerts] = useState<any[]>([]);
   const [opsAlerts, setOpsAlerts] = useState<{ outboxDlq: number; pendingReopen: number; unresolvedChecks: number; totalCount: number } | null>(null);
   const [runtimeStatus, setRuntimeStatus] = useState<{ version?: string; erpTableCount?: number; outboxDlq?: number } | null>(null);
+  const [scmDash, setScmDash] = useState<any>(null);
+  const [prodDash, setProdDash] = useState<any>(null);
+  const [briefing, setBriefing] = useState<{ summary: string; risks: string[] } | null>(null);
   const [question, setQuestion] = useState("");
   const [copilotReply, setCopilotReply] = useState("");
 
@@ -374,13 +377,16 @@ export default function ErpShellPage() {
     setError("");
     try {
       if (nextTab === "dashboard" || nextTab === "my") {
-        const [e, iv, t, a, ap, snap] = await Promise.all([
+        const [e, iv, t, a, ap, snap, scm, prod, brief] = await Promise.all([
           erpFetch<any>("/api/v1/dashboard/executive", {}, activeToken),
           erpFetch<any>("/api/v1/dashboard/inventory", {}, activeToken),
           erpFetch<any>("/api/v1/dashboard/trends", {}, activeToken),
           erpFetch<any[]>("/api/v1/pilot/alerts", {}, activeToken),
           erpFetch<any[]>(`/api/v1/approvals?companyCode=${companyCode}&plantCode=${plantCode}`, {}, activeToken),
           erpFetch<any>("/api/v1/mdm/snapshot", {}, activeToken),
+          erpFetch<any>("/api/v1/dashboard/scm-control-tower", {}, activeToken).catch(() => null),
+          erpFetch<any>("/api/v1/dashboard/production-control-tower", {}, activeToken).catch(() => null),
+          erpFetch<any>("/api/v1/copilot/briefing", {}, activeToken).catch(() => null),
         ]);
         setExec(e);
         setInvDash(iv);
@@ -388,6 +394,9 @@ export default function ErpShellPage() {
         setAlerts(a);
         setApprovals(ap);
         setMdmSnap(snap);
+        setScmDash(scm);
+        setProdDash(prod);
+        if (brief) setBriefing({ summary: brief.summary, risks: brief.risks });
       } else if (nextTab === "sales") {
         const [so, qt, rma, pp, cu, it] = await Promise.all([
           erpFetch<Paged<any>>("/api/v1/sales-orders?page=1&size=50", {}, activeToken),
@@ -1377,6 +1386,41 @@ export default function ErpShellPage() {
                         status: invDash && invDash.inconsistentLotCount > 0 ? "위험" : "정상",
                         sub: invDash ? `— ${invDash.inconsistentLotCount}건` : "— ±0건",
                       },
+                      {
+                        label: "누적 매출",
+                        value: exec ? Number(exec.totalRevenue).toLocaleString("ko-KR") : "-",
+                        unit: "원",
+                        status: "정상",
+                        sub: "— 기준: 현재",
+                      },
+                      {
+                        label: "총 재고",
+                        value: exec ? Number(exec.totalInventoryQty).toLocaleString("ko-KR") : "-",
+                        unit: "EA",
+                        status: "정상",
+                        sub: "— 기준: 현재",
+                      },
+                      {
+                        label: "공급망 리스크",
+                        value: scmDash ? scmDash.riskLevel : "-",
+                        unit: "",
+                        status: scmDash ? (scmDash.riskLevel === "HIGH" ? "위험" : scmDash.riskLevel === "MEDIUM" ? "주의" : "정상") : "정상",
+                        sub: scmDash ? `부족 자재 ${scmDash.shortageItemCount}건` : "— 기준: 현재",
+                      },
+                      {
+                        label: "생산 양품률",
+                        value: prodDash?.qualityRatePct != null ? prodDash.qualityRatePct.toFixed(1) : "-",
+                        unit: "%",
+                        status: prodDash ? (prodDash.qualityRatePct < 95 ? "위험" : prodDash.qualityRatePct < 99 ? "주의" : "정상") : "정상",
+                        sub: prodDash ? `완료 ${prodDash.completedOrders}건` : "— 기준: 현재",
+                      },
+                      {
+                        label: "오픈 CAPA",
+                        value: exec ? exec.openCapaCount : "-",
+                        unit: "건",
+                        status: exec && exec.openCapaCount > 0 ? "주의" : "정상",
+                        sub: exec ? `— ${exec.openCapaCount}건` : "— ±0건",
+                      },
                     ].map((k) => {
                       const isDanger = k.status === "위험";
                       const isWarn = k.status === "주의";
@@ -1505,6 +1549,23 @@ export default function ErpShellPage() {
                     { key: "message", header: "내용", render: (r) => r.message },
                   ]}
                 />
+              )}
+
+              {(subKey === "overview" || subKey === "copilot") && briefing && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-5 shadow-sm">
+                  <h2 className="mb-2 text-sm font-bold text-indigo-900">AI 브리핑</h2>
+                  <p className="text-xs text-slate-700">{briefing.summary}</p>
+                  {briefing.risks.length > 0 && (
+                    <ul className="mt-2 space-y-1">
+                      {briefing.risks.map((r, i) => (
+                        <li key={i} className="flex items-start gap-1.5 text-xs text-amber-700">
+                          <span className="mt-0.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+                          {r}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               )}
 
               {(subKey === "overview" || subKey === "copilot") && (
